@@ -20,5 +20,24 @@
 .pos-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
 .pos-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
 .pos-scroll::-webkit-scrollbar-track { background: transparent; }
-.pos-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 8px; }
+.pos-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 2px; }
 .pos-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.3); }
+
+/* Vá bo góc toàn hệ (Đại Vương lệnh 2026-11-25): thang bo tối thiểu —
+   thẻ/nút/ô nhập/chip 2px, bề mặt lớn tối đa 4px. Token Tailwind v4:
+   mọi utility rounded-* đọc từ các biến này. */
+@theme {
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+}
+/* Utility 'rounded' trần của Tailwind v4 gán cứng 4px, không đọc token — ép về 2px. */
+.rounded { border-radius: 2px; }
+
+/* Vá tràn xổ chọn mobile (Đại Vương báo 2026-12-19, ảnh Lỗi 3 Chuyên):
+   select không vượt bề ngang khung chứa, chữ dài cắt gọn …, không tràn ngang trang. */
+select { max-width: 100%; text-overflow: ellipsis; }

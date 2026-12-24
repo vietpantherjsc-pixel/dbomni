@@ -15,6 +15,9 @@ use Illuminate\Support\Str;
 // Mọi tham số đọc từ promotions.auto_config (Admin chỉnh), KHÔNG hardcode số trong service.
 class AutoIssueCouponService
 {
+    /** Họ trigger coupon đơn đầu — 1 khách mới chỉ nhận đúng 1 coupon. */
+    public const FIRST_ORDER_TRIGGERS = ['first_order', 'referral_first_order', 'first_order_platform'];
+
     /**
      * Cấp coupon cho khách từ 1 promotion (kiểm tra trùng + hiệu lực).
      * $sourceOrderId: đơn đã sinh ra coupon (chỉ các trigger gắn với 1 đơn cụ
@@ -30,6 +33,30 @@ class AutoIssueCouponService
         if ($promo->expires_at && $now->gt($promo->expires_at)) return null;
 
         $cfg = $promo->auto_config ?? [];
+
+        // Chống lạm dụng (chốt 22/12/2026): chương trình khai
+        // require_phone_linked chỉ phát cho khách đã liên kết SĐT.
+        if (!empty($cfg['require_phone_linked']) && empty($customer->phone)) {
+            return null;
+        }
+
+        // MỘT khách mới chỉ đúng MỘT coupon đơn đầu (CP-01 thường ·
+        // CP-02 mã mời · CP-11 từ sàn): đã từng nhận bất kỳ coupon
+        // nào thuộc họ đơn đầu thì không phát thêm nguồn khác — kể cả
+        // khi hồ sơ khác cùng SĐT đã nhận (khóa theo SĐT).
+        if (in_array($trigger, self::FIRST_ORDER_TRIGGERS, true)) {
+            $promoIds = Promotion::whereIn('code', ['CP-01', 'CP-02', 'CP-11'])->pluck('id');
+            $already = CustomerCoupon::whereIn('promotion_id', $promoIds)
+                ->whereIn('issue_trigger', self::FIRST_ORDER_TRIGGERS)
+                ->where(function ($q) use ($customer) {
+                    $q->where('customer_id', $customer->id);
+                    if (!empty($customer->phone)) {
+                        $q->orWhereIn('customer_id', Customer::where('phone', $customer->phone)->pluck('id'));
+                    }
+                })
+                ->exists();
+            if ($already) return null;
+        }
 
         // Chốt chống phát trùng THEO ĐƠN (2026-11-12, spec hoàn tác xác
         // nhận thanh toán mục 2): cùng (khách · chương trình · trigger ·
@@ -116,21 +143,53 @@ class AutoIssueCouponService
     }
 
     /**
-     * CP-01: Cấp khi SĐT đặt đơn lần đầu (định nghĩa lại từ "đăng nhập lần đầu"
-     * vì hệ thống phone-based, chưa có login Mini App).
+     * Coupon Mua 1 tặng 1 đơn đầu (chốt 22/12/2026): khách mới chưa có
+     * đơn hiệu lực nào, đã liên kết SĐT → phát đúng 1 coupon theo
+     * nguồn ưu tiên MÃ MỜI (CP-02) > TỪ SÀN (CP-11) > THƯỜNG (CP-01).
+     * Gọi lười khi khách mở ví ưu đãi để coupon có sẵn dùng ngay ở
+     * đơn đầu; issue() chốt chặn phát trùng xuyên chương trình.
      */
-    public function onFirstOrder(Customer $customer, ?Order $order = null): void
+    public function ensureFirstOrderCoupon(Customer $customer): ?CustomerCoupon
     {
+        if (empty($customer->phone)) return null;
+        $hasOrder = Order::where('customer_id', $customer->id)
+            ->where('status', '!=', 'cancelled')
+            ->exists();
+        if ($hasOrder) return null;
+
+        // Nguồn 1 — mã mời: referred_by tra được người mời khác mình.
+        if (!empty($customer->referred_by)) {
+            $referrer = Customer::where('member_code', $customer->referred_by)
+                ->orWhere('referral_code', $customer->referred_by)
+                ->first();
+            if ($referrer && $referrer->id !== $customer->id) {
+                $promo = $this->findPromo('CP-02');
+                if ($promo) return $this->issue($customer, $promo, 'referral_first_order');
+            }
+        }
+        // Nguồn 2 — từ sàn (QR bao bì SRC...).
+        if (!empty($customer->acq_source) && str_starts_with(strtoupper((string) $customer->acq_source), 'SRC')) {
+            $promo = $this->findPromo('CP-11');
+            if ($promo) return $this->issue($customer, $promo, 'first_order_platform');
+        }
+        // Nguồn 3 — thường.
         $promo = $this->findPromo('CP-01');
-        if (!$promo) return;
-        // Chỉ cấp nếu đây là đơn đầu tiên
-        $orderCount = Order::where('customer_id', $customer->id)->count();
-        if ($orderCount > 1) return;
-        $this->issue($customer, $promo, 'first_order', $order?->id);
+        return $promo ? $this->issue($customer, $promo, 'first_order') : null;
     }
 
     /**
-     * CP-02: Bạn đặt đơn đầu thành công → cả 2 bên nhận coupon.
+     * CP-01: coupon đơn đầu nay phát TRƯỚC đơn đầu qua
+     * ensureFirstOrderCoupon (mở ví) để dùng ngay ở đơn đầu. Điểm gọi
+     * sau khi đơn hoàn thành giữ nguyên cho tương thích — khách đã có
+     * đơn nên ensure tự no-op, không phát coupon không dùng được nữa.
+     */
+    public function onFirstOrder(Customer $customer, ?Order $order = null): void
+    {
+        $this->ensureFirstOrderCoupon($customer);
+    }
+
+    /**
+     * CP-02: Bạn hoàn thành đơn đầu → người mời nhận coupon Mua 1 tặng 1.
      * Đơn đầu của bạn phải >= min_order (mặc định 50.000đ, chỉnh trong Admin).
      */
     public function onReferralFirstOrder(Order $order): void
@@ -165,9 +224,11 @@ class AutoIssueCouponService
 
         $referral->update(['status' => 'completed', 'completed_at' => now()]);
 
-        // Cấp cho cả 2 bên — cả 2 coupon đều sinh ra từ đơn đầu này (đơn nguồn)
-        $this->issue($referrer, $promo, 'referral', $order->id);
-        $this->issue($customer, $promo, 'referral', $order->id);
+        // Chốt 22/12/2026: bạn mới đã nhận coupon Mua 1 tặng 1 đơn đầu
+        // từ trước (ensureFirstOrderCoupon, nguồn mã mời) — tại mốc
+        // bạn hoàn thành đơn đầu chỉ NGƯỜI MỜI nhận coupon Mua 1 tặng
+        // 1 của mình (trigger referral_reward, trần lượt/tháng như cũ).
+        $this->issue($referrer, $promo, 'referral_reward', $order->id);
     }
 
     /**
@@ -209,7 +270,16 @@ class AutoIssueCouponService
     }
 
     /**
-     * CP-06: Cron đêm — 14 ngày không có đơn → cấp coupon "Nhớ bạn" (72h).
+     * CP-06: Cron đêm — cấp coupon "Nhớ bạn" (72h) theo 2 lượt:
+     * - Lượt KHÁCH MỚI chạy TRƯỚC (spec CP-11/CP-06 khóa 2026-11-25, mục
+     *   3.2): đơn đầu trong vòng new_customer_window_days ngày + im lặng
+     *   ≥ new_customer_inactive_days ngày → trigger riêng 'inactive_new',
+     *   trần 1 lần/khách cho riêng nhịp mới (kiểm tại lượt quét).
+     * - Lượt THƯỜNG (inactive_days): như cũ, nhưng LOẠI TRỪ khách đang
+     *   trong cửa sổ mới (nhóm đó chỉ do lượt mới phụ trách).
+     * - CHỐT CHẶN PHÁT DỒN (phán bổ sung khi chốt spec — cả 2 lượt): bỏ
+     *   qua khách đang giữ coupon CP-06 còn hiệu lực chưa dùng.
+     * Cơ sở đếm đơn: mọi đơn theo created_at như lượt thường hiện tại.
      */
     public function checkInactiveCustomers(): int
     {
@@ -218,16 +288,60 @@ class AutoIssueCouponService
 
         $cfg = $promo->auto_config ?? [];
         $inactiveDays = (int) ($cfg['inactive_days'] ?? 14);
+        $newInactiveDays = (int) ($cfg['new_customer_inactive_days'] ?? 10);
+        $newWindowDays = (int) ($cfg['new_customer_window_days'] ?? 30);
 
-        $cutoff = now()->subDays($inactiveDays);
+        $now = now();
         $count = 0;
 
-        // Khách có đơn gần nhất trước cutoff (hoặc chưa có đơn nào nhưng đã tạo TK đủ lâu)
+        // Chốt chặn phát dồn: khách đang giữ ≥1 coupon CP-06 status
+        // 'active' và chưa hết hạn → cả 2 lượt đều bỏ qua.
+        $holdingCustomerIds = CustomerCoupon::where('promotion_id', $promo->id)
+            ->where('status', 'active')
+            ->where('expires_at', '>', $now)
+            ->distinct()
+            ->pluck('customer_id')
+            ->all();
+        $isHolding = array_fill_keys($holdingCustomerIds, true);
+
+        // --- Lượt khách mới (chạy trước) ---
+        $windowStart = $now->copy()->subDays($newWindowDays);
+        $newCutoff = $now->copy()->subDays($newInactiveDays);
+        $newCustomers = Customer::whereHas('orders')
+            ->withMin('orders as first_order_at', 'created_at')
+            ->withMax('orders as last_order_at', 'created_at')
+            ->get();
+        foreach ($newCustomers as $customer) {
+            if (isset($isHolding[$customer->id])) continue;
+            if (!$customer->first_order_at || !$customer->last_order_at) continue;
+            // Đơn đầu phải trong cửa sổ mới; đơn gần nhất đã im lặng đủ lâu
+            if ($customer->first_order_at < $windowStart) continue;
+            if ($customer->last_order_at > $newCutoff) continue;
+            // Trần 1 lần cho nhịp mới: đã từng nhận trigger inactive_new
+            // (mọi trạng thái) thì không phát lại ở lượt này.
+            $everNew = CustomerCoupon::where('customer_id', $customer->id)
+                ->where('promotion_id', $promo->id)
+                ->where('issue_trigger', 'inactive_new')
+                ->exists();
+            if ($everNew) continue;
+            if ($this->issue($customer, $promo, 'inactive_new')) {
+                $count++;
+                $isHolding[$customer->id] = true; // vừa phát → lượt thường bỏ qua tiếp
+            }
+        }
+
+        // --- Lượt thường (loại trừ nhóm đang trong cửa sổ mới) ---
+        $cutoff = $now->copy()->subDays($inactiveDays);
         $customers = Customer::whereDoesntHave('orders', function ($q) use ($cutoff) {
             $q->where('created_at', '>=', $cutoff);
-        })->where('created_at', '<', $cutoff)->get();
+        })->where('created_at', '<', $cutoff)
+            ->withMin('orders as first_order_at', 'created_at')
+            ->get();
 
         foreach ($customers as $customer) {
+            if (isset($isHolding[$customer->id])) continue;
+            // Khách có đơn đầu trong cửa sổ mới thuộc lượt mới phụ trách
+            if ($customer->first_order_at && $customer->first_order_at >= $windowStart) continue;
             if ($this->issue($customer, $promo, 'inactive')) {
                 $count++;
             }

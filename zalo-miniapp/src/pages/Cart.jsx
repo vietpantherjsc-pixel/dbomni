@@ -40,7 +40,7 @@ export default function Cart() {
               <button onClick={() => updateQty(l.key, 1)}>+</button>
             </div>
             {/* 🟡13: nút xóa dòng riêng (trước đây phải trừ về 0; store trừ về 0 = xóa dòng) */}
-            <button onClick={() => updateQty(l.key, -l.qty)} style={{ border: 'none', background: 'none', color: '#b91c1c', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 32, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}><ZmIcon name="x" size={12} />Xóa</button>
+            <button onClick={() => updateQty(l.key, -l.qty)} style={{ border: 'none', background: 'none', color: '#b91c1c', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 44, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}><ZmIcon name="x" size={12} />Xóa</button>
           </div>
         </div>
       ))}

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import axios from 'axios';
 import { API } from '../utils/api';
 import { getStaffSession, staffSessionExpired } from '../utils/staffSession';
@@ -16,46 +17,46 @@ const ORANGE = '#F5A623';
 const CSS = `
 .dh-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .dh-wrap button{font-family:inherit;}
-.dh-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.dh-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .dh-hd-user{display:flex;align-items:center;gap:10px;}
 .dh-avatar{width:42px;height:42px;border-radius:50%;flex-shrink:0;background:${ORANGE};color:${NAVY};font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center;}
 .dh-name{font-size:15px;font-weight:700;line-height:1.25;}
 .dh-sub{font-size:12px;opacity:.75;margin-top:1px;}
 .dh-title{font-size:20px;font-weight:800;margin-top:12px;letter-spacing:-.2px;}
-.dh-back{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:10px;min-height:44px;white-space:nowrap;}
-.dh-card{background:#fff;border-radius:12px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.dh-back{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:2px;min-height:44px;white-space:nowrap;}
+.dh-card{background:#fff;border-radius:2px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .dh-card h3{font-size:15px;font-weight:700;color:${NAVY};margin-bottom:10px;}
 .dh-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
-.dh-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;box-sizing:border-box;}
+.dh-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;box-sizing:border-box;}
 .dh-field:focus{outline:none;border-color:${ORANGE};}
-.dh-addbtn{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:12px;}
+.dh-addbtn{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:12px;}
 .dh-addbtn:active{transform:scale(.97);}
 .dh-addbtn:disabled{opacity:.4;}
-.dh-submit{background:${ORANGE};color:#fff;width:100%;min-height:54px;border:none;border-radius:12px;font-size:16px;font-weight:800;margin-top:12px;}
+.dh-submit{background:${ORANGE};color:#fff;width:100%;min-height:54px;border:none;border-radius:2px;font-size:16px;font-weight:800;margin-top:12px;}
 .dh-submit:active{transform:scale(.97);}
 .dh-submit:disabled{opacity:.45;}
-.dh-ghost{background:#fff;color:${NAVY};width:100%;min-height:50px;border:1.5px solid ${NAVY};border-radius:12px;font-size:15px;font-weight:700;margin-top:10px;}
-.dh-item{border:1px solid #e8e9ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+.dh-ghost{background:#fff;color:${NAVY};width:100%;min-height:50px;border:1.5px solid ${NAVY};border-radius:2px;font-size:15px;font-weight:700;margin-top:10px;}
+.dh-item{border:1px solid #e8e9ee;border-radius:2px;padding:10px 12px;margin-bottom:8px;}
 .dh-iname{font-weight:700;font-size:14px;line-height:1.4;}
 .dh-idetail{font-size:12.5px;color:#6b7280;margin-top:4px;line-height:1.5;}
-.dh-del{border:none;background:#fdeeee;color:#a12b2b;font-weight:800;font-size:13px;min-width:44px;min-height:44px;border-radius:10px;padding:0 10px;}
+.dh-del{border:none;background:#fdeeee;color:#a12b2b;font-weight:800;font-size:13px;min-width:44px;min-height:44px;border-radius:2px;padding:0 10px;}
 .dh-empty{text-align:center;color:#6b7280;font-size:13.5px;padding:18px 8px;line-height:1.6;}
-.dh-msg{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
-.dh-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:16px;}
+.dh-msg{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
+.dh-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:2px;}
 .dh-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 .dh-login{padding:40px 24px;}
-.dh-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:16px;}
+.dh-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:16px;}
 .dh-search{position:relative;}
-.dh-drop{position:absolute;left:0;right:0;top:100%;background:#fff;border:1.5px solid #e8e9ee;border-top:none;border-radius:0 0 12px 12px;z-index:30;max-height:240px;overflow-y:auto;box-shadow:0 8px 20px rgba(16,24,40,.12);}
+.dh-drop{position:absolute;left:0;right:0;top:100%;background:#fff;border:1.5px solid #e8e9ee;border-top:none;border-radius:0 0 2px 2px;z-index:30;max-height:240px;overflow-y:auto;box-shadow:0 8px 20px rgba(16,24,40,.12);}
 .dh-opt{padding:12px;font-size:14px;font-weight:600;border-bottom:1px solid #f1f2f6;min-height:48px;display:flex;align-items:center;}
 .dh-opt:last-child{border-bottom:none;}
-.dh-chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:700;}
-.dh-po{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:1px solid #e8e9ee;border-radius:12px;padding:12px;margin-bottom:8px;min-height:56px;}
+.dh-chip{display:inline-block;padding:2px 10px;border-radius:2px;font-size:11.5px;font-weight:700;}
+.dh-po{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:1px solid #e8e9ee;border-radius:2px;padding:12px;margin-bottom:8px;min-height:56px;}
 .dh-po:active{background:#f6f7fb;}
 .dh-lowrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f5ecd7;}
 .dh-lowrow:last-child{border-bottom:none;}
 .dh-check{width:22px;height:22px;accent-color:${NAVY};flex-shrink:0;}
-.dh-qty{width:84px;min-height:44px;border:1.5px solid #e8e9ee;border-radius:10px;padding:8px;font-size:14px;text-align:right;box-sizing:border-box;}
+.dh-qty{width:84px;min-height:44px;border:1.5px solid #e8e9ee;border-radius:2px;padding:8px;font-size:14px;text-align:right;box-sizing:border-box;}
 .dh-unit{width:52px;flex:none;font-size:12.5px;color:#6b7280;}
 .dh-2col{display:flex;gap:8px;}
 .dh-2col>div{flex:1;min-width:0;}
@@ -160,7 +161,7 @@ export default function DatHang({ embed } = {}) {
             <div className="dh-wrap">
                 <style>{CSS}</style>
                 <div className="dh-login">
-                    <div className="dh-hd" style={{ borderRadius: 12 }}>
+                    <div className="dh-hd" style={{ borderRadius: 2 }}>
                         <div className="dh-title">🛒 Đặt hàng</div>
                         <div className="dh-sub">Trang này dùng chung phiên đăng nhập của Cổng nhân viên</div>
                     </div>
@@ -180,17 +181,7 @@ export default function DatHang({ embed } = {}) {
     return (
         <div className="dh-wrap">
             <style>{CSS}</style>
-            <div className="dh-hd">
-                <div className="dh-hd-user">
-                    <div className="dh-avatar">{avatarLetter}</div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="dh-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-                        <div className="dh-sub">🏬 {branchName}</div>
-                    </div>
-                    <button className="dh-back" onClick={() => (embed && embed.onBack ? embed.onBack() : goHub())}>‹ Hub</button>
-                </div>
-                <div className="dh-title">🛒 Đặt hàng nhà cung cấp</div>
-            </div>
+            <HubHeader icon="🛒" title="Đặt hàng nhà cung cấp" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={branchName} onBack={() => (embed && embed.onBack ? embed.onBack() : goHub())} />
 
             {view === 'list' && (
                 <>

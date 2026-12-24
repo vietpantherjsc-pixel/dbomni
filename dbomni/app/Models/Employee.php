@@ -23,7 +23,12 @@ class Employee extends Authenticatable
         'password_reset_by_user_id', 'password_reset_by_employee_id',
     ];
 
-    protected $hidden = ['password', 'remember_token', 'pin_code']; // Gói 38: PIN không lộ trong API
+    // Gói 38: PIN không lộ trong API. Đợt 4 mục A: cột trạng thái khóa
+    // lũy tiến cũng ẩn khỏi serialize — Admin xem qua credential_locks
+    // gắn tường minh ở EmployeeController (index/show).
+    protected $hidden = ['password', 'remember_token', 'pin_code',
+        'pin_failed_attempts', 'pin_locked_until', 'pin_lock_level', 'pin_lock_level_at',
+        'pw_failed_attempts', 'pw_locked_until', 'pw_lock_level', 'pw_lock_level_at'];
 
     protected $casts = [
         'dob' => 'date',
@@ -36,6 +41,11 @@ class Employee extends Authenticatable
         'must_change_password' => 'boolean',
         'password_changed_at' => 'datetime',
         'password_reset_at' => 'datetime',
+        // Đợt 4 mục A: khóa lũy tiến PIN/mật khẩu (migration 000129)
+        'pin_locked_until' => 'datetime',
+        'pin_lock_level_at' => 'datetime',
+        'pw_locked_until' => 'datetime',
+        'pw_lock_level_at' => 'datetime',
     ];
 
     public function role(): BelongsTo

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import SearchInput from '../components/SearchInput';
 import axios from 'axios';
 import { API } from '../utils/api';
@@ -17,37 +18,37 @@ const ORANGE = '#F5A623';
 const CSS = `
 .ck-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .ck-wrap button{font-family:inherit;}
-.ck-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.ck-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .ck-hd-user{display:flex;align-items:center;gap:10px;}
 .ck-avatar{width:42px;height:42px;border-radius:50%;flex-shrink:0;background:${ORANGE};color:${NAVY};font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center;}
 .ck-name{font-size:15px;font-weight:700;line-height:1.25;}
 .ck-sub{font-size:12px;opacity:.75;margin-top:1px;}
 .ck-title{font-size:20px;font-weight:800;margin-top:12px;}
-.ck-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:10px;min-height:44px;white-space:nowrap;}
-.ck-card{background:#fff;border-radius:12px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.ck-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:2px;min-height:44px;white-space:nowrap;}
+.ck-card{background:#fff;border-radius:2px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .ck-card h3{font-size:15px;font-weight:700;color:${NAVY};margin-bottom:10px;}
 .ck-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
-.ck-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;box-sizing:border-box;}
+.ck-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;box-sizing:border-box;}
 .ck-field:focus{outline:none;border-color:${ORANGE};}
-.ck-addbtn{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:12px;}
-.ck-submit{background:${ORANGE};color:#fff;width:100%;min-height:54px;border:none;border-radius:12px;font-size:16px;font-weight:800;margin-top:14px;}
+.ck-addbtn{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:12px;}
+.ck-submit{background:${ORANGE};color:#fff;width:100%;min-height:54px;border:none;border-radius:2px;font-size:16px;font-weight:800;margin-top:14px;}
 .ck-submit:disabled{opacity:.45;}
-.ck-item{border:1px solid #e8e9ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+.ck-item{border:1px solid #e8e9ee;border-radius:2px;padding:10px 12px;margin-bottom:8px;}
 .ck-iname{font-weight:700;font-size:14px;}
-.ck-del{border:none;background:#fdeeee;color:#a12b2b;font-weight:800;font-size:13px;min-width:44px;min-height:44px;border-radius:10px;}
+.ck-del{border:none;background:#fdeeee;color:#a12b2b;font-weight:800;font-size:13px;min-width:44px;min-height:44px;border-radius:2px;}
 .ck-empty{text-align:center;color:#6b7280;font-size:13.5px;padding:18px 8px;line-height:1.6;}
-.ck-msg{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
-.ck-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:999px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:16px;}
+.ck-msg{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
+.ck-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:2px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:2px;}
 .ck-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 .ck-login{padding:0 16px 24px;}
-.ck-login-hd{background:${NAVY};color:#fff;margin:0 -16px 16px;padding:22px 20px 26px;border-radius:0 0 12px 12px;text-align:center;}
-.ck-login-card{background:#fff;border-radius:12px;padding:18px 16px;box-shadow:0 1px 3px rgba(16,24,40,.08);}
+.ck-login-hd{background:${NAVY};color:#fff;margin:0 -16px 16px;padding:22px 20px 26px;border-radius:0 0 2px 2px;text-align:center;}
+.ck-login-card{background:#fff;border-radius:2px;padding:18px 16px;box-shadow:0 1px 3px rgba(16,24,40,.08);}
 .ck-pin{font-size:30px;font-weight:800;letter-spacing:12px;text-align:center;}
-.ck-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:16px;}
+.ck-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:16px;}
 .ck-success{text-align:center;padding:48px 24px;}
 .ck-check-big{width:84px;height:84px;border-radius:50%;background:#dcfce7;color:#15803d;font-size:44px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;}
 .ck-code{font-size:22px;font-weight:800;color:${NAVY};letter-spacing:1px;margin-top:8px;}
-.ck-note{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
+.ck-note{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
 `;
 
 function auth(token) { // Gói phiên Hub 2026-11-05: bỏ tham số cổng ?t=
@@ -231,7 +232,7 @@ export default function ChuyenKho({ embed } = {}) {
       <div className="ck-wrap">
         <style>{CSS}</style>
         <div className="ck-login">
-          <div className="ck-hd" style={{ borderRadius: 12 }}>
+          <div className="ck-hd" style={{ borderRadius: 2 }}>
             <div className="ck-title">🔄 Chuyển kho</div>
             <div className="ck-sub">Trang này dùng chung phiên đăng nhập của Cổng nhân viên</div>
           </div>
@@ -248,18 +249,7 @@ export default function ChuyenKho({ embed } = {}) {
     return (
       <div className="ck-wrap">
         <style>{CSS}</style>
-        <header className="ck-hd">
-          <div className="ck-hd-user">
-            <div className="ck-avatar">{avatarLetter}</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="ck-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-              <div className="ck-sub">{curBranchName}</div>
-            </div>
-            {!(embed && embed.onBack) && <button className="ck-logout" onClick={goHub} aria-label="Quay lại hub">‹ Hub</button>}
-            <button className="ck-logout" onClick={embed && embed.onBack ? embed.onBack : logout}>{embed && embed.onBack ? '‹ Quay lại' : 'Đăng xuất'}</button>
-          </div>
-          <div className="ck-title">🔄 Chuyển kho</div>
-        </header>
+        <HubHeader icon="🔄" title="Chuyển kho" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={curBranchName} onBack={(embed && embed.onBack) ? embed.onBack : goHub} onLogout={(embed && embed.onBack) ? undefined : logout} />
         <div className="ck-card ck-success">
           <div className="ck-check-big">✓</div>
           <div style={{ fontSize: 17, fontWeight: 800 }}>Tạo phiếu thành công!</div>
@@ -276,18 +266,7 @@ export default function ChuyenKho({ embed } = {}) {
   return (
     <div className="ck-wrap">
       <style>{CSS}</style>
-      <header className="ck-hd">
-        <div className="ck-hd-user">
-          <div className="ck-avatar">{avatarLetter}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="ck-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-            <div className="ck-sub">{curBranchName}</div>
-          </div>
-          {!(embed && embed.onBack) && <button className="ck-logout" onClick={goHub} aria-label="Quay lại hub">‹ Hub</button>}
-          <button className="ck-logout" onClick={embed && embed.onBack ? embed.onBack : logout}>{embed && embed.onBack ? '‹ Quay lại' : 'Đăng xuất'}</button>
-        </div>
-        <div className="ck-title">🔄 Chuyển kho</div>
-      </header>
+      <HubHeader icon="🔄" title="Chuyển kho" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={curBranchName} onBack={(embed && embed.onBack) ? embed.onBack : goHub} onLogout={(embed && embed.onBack) ? undefined : logout} />
 
       {loading ? (
         <div className="ck-card"><div className="ck-empty">Đang tải dữ liệu...</div></div>
@@ -414,10 +393,10 @@ function MaterialMultiPicker({ materials, categories, excludeIds, search, setSea
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 50, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
-      <div style={{ background: '#fff', borderRadius: '18px 18px 0 0', width: '100%', maxWidth: 480, maxHeight: '85vh', display: 'flex', flexDirection: 'column', padding: 18 }} onClick={(e) => e.stopPropagation()}>
+      <div style={{ background: '#fff', borderRadius: '4px 4px 0 0', width: '100%', maxWidth: 480, maxHeight: '85vh', display: 'flex', flexDirection: 'column', padding: 18 }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ fontSize: 16, fontWeight: 800, color: '#24305E', marginBottom: 12 }}>Chọn nguyên liệu</h3>
         <SearchInput
-          style={{ width: '100%', minHeight: 48, border: '1.5px solid #F5A623', borderRadius: 12, padding: '10px 12px', fontSize: 15, boxSizing: 'border-box' }}
+          style={{ width: '100%', minHeight: 48, border: '1.5px solid #F5A623', borderRadius: 2, padding: '10px 12px', fontSize: 15, boxSizing: 'border-box' }}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onSearch={(v) => setSearch(v)}
@@ -436,7 +415,7 @@ function MaterialMultiPicker({ materials, categories, excludeIds, search, setSea
                 <button key={m.id} onClick={() => toggle(m.id)}
                   style={{
                     width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                    padding: '11px 12px', marginBottom: 6, borderRadius: 10, border: '1px solid',
+                    padding: '11px 12px', marginBottom: 6, borderRadius: 2, border: '1px solid',
                     borderColor: picked.has(m.id) ? '#24305E' : '#eee',
                     background: picked.has(m.id) ? '#eef2ff' : '#fff',
                     fontSize: 14, textAlign: 'left', fontFamily: 'inherit',
@@ -449,9 +428,9 @@ function MaterialMultiPicker({ materials, categories, excludeIds, search, setSea
           ))}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={onClose} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: '1px solid #ddd', background: '#fff', fontSize: 15, fontWeight: 700 }}>Hủy</button>
+          <button onClick={onClose} style={{ flex: 1, minHeight: 48, borderRadius: 2, border: '1px solid #ddd', background: '#fff', fontSize: 15, fontWeight: 700 }}>Hủy</button>
           <button onClick={() => onConfirm([...picked])} disabled={picked.size === 0}
-            style={{ flex: 1, minHeight: 48, borderRadius: 12, border: 'none', background: '#24305E', color: '#fff', fontSize: 15, fontWeight: 700, opacity: picked.size === 0 ? 0.45 : 1 }}>
+            style={{ flex: 1, minHeight: 48, borderRadius: 2, border: 'none', background: '#24305E', color: '#fff', fontSize: 15, fontWeight: 700, opacity: picked.size === 0 ? 0.45 : 1 }}>
             Thêm ({picked.size})
           </button>
         </div>

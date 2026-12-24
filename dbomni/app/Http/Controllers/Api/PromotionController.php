@@ -110,10 +110,13 @@ class PromotionController extends Controller
     {
         $validated = $this->normalizeNotNullDefaults($request->validate($this->rules(), $this->messages()));
 
-        if ($validated['type'] === 'gift' && empty($validated['gift_product_id'])) {
+        // BOGO 2 cách setup (22/12/2026): tặng chính món đang mua thì
+        // không cần món tặng cố định; tặng món cố định bắt buộc chọn món.
+        $giftMode = $validated['auto_config']['gift_mode'] ?? null;
+        if (in_array($validated['type'], ['gift', 'bogo'], true) && $giftMode !== 'same_item' && empty($validated['gift_product_id'])) {
             return response()->json([
                 'success' => false,
-                'message' => 'Coupon tặng món: vui lòng chọn "Món tặng" trước khi bấm Lưu.',
+                'message' => 'Tặng món cố định: vui lòng chọn "Món tặng" trước khi bấm Lưu, hoặc đổi cách tặng thành "Tặng chính món đang mua".',
                 'errors' => ['gift_product_id' => ['Vui lòng chọn món sẽ tặng cho khách.']],
             ], 422);
         }
@@ -143,10 +146,11 @@ class PromotionController extends Controller
         // SPEC-02b: kiểm tra gift cả khi sửa (gộp với dữ liệu cũ của bản ghi)
         $type = $validated['type'] ?? $promo->type;
         $giftId = array_key_exists('gift_product_id', $validated) ? $validated['gift_product_id'] : $promo->gift_product_id;
-        if ($type === 'gift' && empty($giftId)) {
+        $giftMode = $validated['auto_config']['gift_mode'] ?? ($promo->auto_config['gift_mode'] ?? null);
+        if (in_array($type, ['gift', 'bogo'], true) && $giftMode !== 'same_item' && empty($giftId)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Coupon tặng món: vui lòng chọn "Món tặng" trước khi bấm Lưu.',
+                'message' => 'Tặng món cố định: vui lòng chọn "Món tặng" trước khi bấm Lưu, hoặc đổi cách tặng thành "Tặng chính món đang mua".',
                 'errors' => ['gift_product_id' => ['Vui lòng chọn món sẽ tặng cho khách.']],
             ], 422);
         }

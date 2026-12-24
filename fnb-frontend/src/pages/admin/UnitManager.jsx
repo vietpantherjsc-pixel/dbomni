@@ -108,20 +108,20 @@ export default function UnitManager() {
                                 </td>
                                 <td className="py-2.5 pr-3 font-medium">{u.name}</td>
                                 <td className="py-2.5 pr-3">
-                                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{groupName(u.group)}</span>
+                                    <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-slate-100 text-slate-600">{groupName(u.group)}</span>
                                 </td>
                                 <td className="py-2.5 pr-3">
                                     <button type="button" onClick={() => toggleActive(u)} title={u.is_active ? 'Đang bật — bấm để tắt' : 'Đang tắt — bấm để bật'}
                                         className="relative inline-flex rounded-full transition-colors align-middle"
-                                        style={{ background: u.is_active ? '#22c55e' : '#d1d5db', width: 40, height: 22 }}>
-                                        <span className="absolute top-0.5 w-[18px] h-[18px] rounded-full bg-white shadow transition-all"
-                                            style={{ left: u.is_active ? 20 : 2 }} />
+                                        style={{ background: u.is_active ? '#22c55e' : '#d1d5db', width: 48, height: 26 }}>
+                                        <span className="absolute w-5 h-5 rounded-full bg-white shadow transition-all"
+                                            style={{ top: 3, left: u.is_active ? 25 : 3 }} />
                                     </button>
                                     <span className="ml-2 text-[12px] text-gray-500">{u.is_active ? 'Bật' : 'Tắt'}</span>
                                 </td>
                                 <td className="py-2.5 text-right whitespace-nowrap">
-                                    <button onClick={() => openEdit(u)} className="text-blue-600 text-[12px] mr-3">Sửa</button>
-                                    <button onClick={() => remove(u.id)} className="text-red-600 text-[12px]">Xóa</button>
+                                    <button onClick={() => openEdit(u)} className="m-act text-blue-600 mr-1">Sửa</button>
+                                    <button onClick={() => remove(u.id)} className="m-act text-red-600">Xóa</button>
                                 </td>
                             </tr>
                         ))}

@@ -172,12 +172,12 @@ export default function ReportsInventory() {
                         <h3>Giá trị tồn kho</h3>
                         <div className="explain"><b>Cách tính:</b> tồn hiện tại × giá vốn từng lô (nhập trước tính trước). Đối chiếu với số kiểm kê gần nhất.</div>
                         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-                            <div style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 18px' }}>
+                            <div style={{ background: '#f8fafc', borderRadius: 2, padding: '12px 18px' }}>
                                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>Tổng giá trị tồn</div>
                                 <div style={{ fontSize: 22, fontWeight: 800, color: '#24305E' }}>{fmtVND(sv.total)}</div>
                             </div>
                             {(sv.by_group || []).map((g) => (
-                                <div key={g.key} style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 18px' }}>
+                                <div key={g.key} style={{ background: '#f8fafc', borderRadius: 2, padding: '12px 18px' }}>
                                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>{g.name}</div>
                                     <div style={{ fontSize: 18, fontWeight: 700 }}>{fmtVND(g.value)}</div>
                                 </div>
@@ -233,7 +233,7 @@ export default function ReportsInventory() {
                             <b style={{ color: 'var(--red)' }}>% đỏ</b> = vượt ngưỡng hao hụt cho phép → nghi ngờ bán chui/thất thoát.
                         </div>
                         {data.has_stocktake === false && (
-                            <div style={{ border: '1px solid #f5c2c7', background: '#fff5f5', borderRadius: 8, padding: '10px 14px', marginBottom: 12, color: '#b42318', fontWeight: 600 }}>
+                            <div style={{ border: '1px solid #f5c2c7', background: '#fff5f5', borderRadius: 2, padding: '10px 14px', marginBottom: 12, color: '#b42318', fontWeight: 600 }}>
                                 ⚠ Chưa có số kiểm kê trong kỳ — số liệu dưới đây chỉ là ước tính. Hãy kiểm kê kho để có số liệu chính xác.
                             </div>
                         )}

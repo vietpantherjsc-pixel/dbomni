@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import axios from 'axios';
 import { API } from '../utils/api'; // API tương đối — chạy được trên điện thoại (IP LAN)
 import HubPinPrompt from '../components/HubPinPrompt'; // Gói phiên Hub (2026-11-05): PIN step-up chạy sản xuất
@@ -16,30 +17,30 @@ const ORANGE = '#F5A623';
 const CSS = `
 .cb-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .cb-wrap button{font-family:inherit;}
-.cb-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.cb-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .cb-hd-user{display:flex;align-items:center;gap:10px;}
 .cb-avatar{width:42px;height:42px;border-radius:50%;flex-shrink:0;background:${ORANGE};color:${NAVY};font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center;}
 .cb-name{font-size:15px;font-weight:700;line-height:1.25;}
 .cb-sub{font-size:12px;opacity:.75;margin-top:1px;}
 .cb-title{font-size:20px;font-weight:800;margin-top:12px;letter-spacing:-.2px;}
-.cb-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:10px;min-height:44px;white-space:nowrap;}
+.cb-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:2px;min-height:44px;white-space:nowrap;}
 .cb-logout:active{transform:scale(.95);}
-.cb-card{background:#fff;border-radius:12px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.cb-card{background:#fff;border-radius:2px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .cb-card h3{font-size:15px;font-weight:700;color:${NAVY};margin-bottom:10px;}
 .cb-empty{text-align:center;color:#6b7280;font-size:13.5px;padding:18px 8px;line-height:1.6;}
-.cb-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
+.cb-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
 .cb-field:focus{outline:none;border-color:${ORANGE};}
 .cb-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
-.cb-confirm{background:${ORANGE};color:#fff;width:100%;min-height:52px;border:none;border-radius:12px;font-size:15.5px;font-weight:800;margin-top:14px;}
+.cb-confirm{background:${ORANGE};color:#fff;width:100%;min-height:52px;border:none;border-radius:2px;font-size:15.5px;font-weight:800;margin-top:14px;}
 .cb-confirm:active{transform:scale(.97);}
 .cb-confirm:disabled{opacity:.45;}
-.cb-note{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
-.cb-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:999px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:16px;}
+.cb-note{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
+.cb-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:2px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:2px;}
 .cb-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-.cb-msg{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
+.cb-msg{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
 .cb-login{padding:40px 24px;}
 .cb-pin{font-size:30px;font-weight:800;letter-spacing:12px;text-align:center;}
-.cb-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:16px;}
+.cb-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:16px;}
 .cb-send:active{transform:scale(.97);}
 .cb-send:disabled{opacity:.4;}
 .cb-tbl{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px;}
@@ -51,7 +52,7 @@ const CSS = `
 .cb-need{font-weight:700;color:${NAVY};}
 .cb-stock{font-size:12px;color:#6b7280;}
 .cb-stock.bad{color:#dc2626;font-weight:700;}
-.cb-hrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e8e9ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+.cb-hrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e8e9ee;border-radius:2px;padding:10px 12px;margin-bottom:8px;}
 .cb-hrow:last-child{margin-bottom:0;}
 .cb-hn{font-weight:600;font-size:13.5px;line-height:1.4;}
 .cb-hd2{font-size:12px;color:#6b7280;margin-top:3px;}
@@ -208,8 +209,13 @@ export default function CheBien() {
       setPinPrompt(false);
       await submit(t);
     } catch (e) {
+      // Vá 2026-12-19: sai PIN (pin_invalid) chỉ báo tại chỗ, giữ phiên +
+      // dữ liệu đang nhập; chỉ 401 thật (không phải pin_invalid) mới hết phiên.
+      if (e && e.response && e.response.data && e.response.data.code === 'pin_invalid') {
+        setPinErr('Mã PIN không đúng, vui lòng nhập lại.'); return;
+      }
       if (e && e.response && e.response.status === 401) { expired(e); return; }
-      setPinErr(errMsg(e, 'Mã PIN không đúng.'));
+      setPinErr(errMsg(e, 'Mã PIN không đúng, vui lòng nhập lại.'));
     } finally { setPinBusy(false); }
   };
   const submit = async (pinToken) => {
@@ -248,9 +254,9 @@ export default function CheBien() {
       <div className="cb-wrap">
         <style>{CSS}</style>
         <div className="cb-login">
-          <div className="cb-hd" style={{ borderRadius: 12 }}>
+          <div className="cb-hd" style={{ borderRadius: 2 }}>
             <button onClick={goHub} aria-label="Quay lại hub"
-              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 10, minHeight: 44, marginBottom: 8 }}>&#8249; Hub</button>
+              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 2, minHeight: 44, marginBottom: 8 }}>‹ Quay lại</button>
             <div className="cb-title">🍳 Chế biến</div>
             <div className="cb-sub">Trang này dùng chung phiên đăng nhập của Cổng nhân viên</div>
           </div>
@@ -269,18 +275,7 @@ export default function CheBien() {
     <div className="cb-wrap">
       <style>{CSS}</style>
 
-      <header className="cb-hd">
-        <div className="cb-hd-user">
-          <div className="cb-avatar">{avatarLetter}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="cb-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-            <div className="cb-sub">{staffBranchName(session) || (emp && emp.branch_name) || ''}</div>
-          </div>
-          <button className="cb-logout" onClick={goHub} aria-label="Quay lại hub">‹ Hub</button>
-          <button className="cb-logout" onClick={logout} aria-label="Đăng xuất">Đăng xuất</button>
-        </div>
-        <div className="cb-title">🍳 Chế biến</div>
-      </header>
+      <HubHeader icon="🍳" title="Chế biến" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={staffBranchName(session) || (emp && emp.branch_name) || ''} onBack={goHub} onLogout={logout} />
 
       <section className="cb-card">
         <h3>Tạo phiếu chế biến mới</h3>
@@ -378,14 +373,14 @@ export default function CheBien() {
                 ✓ Xác nhận chế biến
               </button>
             ) : (
-              <div style={{ marginTop: 14, border: '1.5px solid #F5A623', background: '#fffbeb', borderRadius: 12, padding: '12px 14px' }}>
+              <div style={{ marginTop: 14, border: '1.5px solid #F5A623', background: '#fffbeb', borderRadius: 2, padding: '12px 14px' }}>
                 <div style={{ fontWeight: 800, fontSize: 14.5, color: '#92400e', marginBottom: 6 }}>⚠ Chế biến là trừ kho ngay — kiểm tra lần cuối</div>
                 <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>
                   Chế biến <b>{fmtQty(batchesNum)} mẻ</b> → ra <b>{fmtQty(outQty)} {recipe?.material?.unit || ''}</b> bán thành phẩm, trừ {rows.length} nguyên liệu theo định mức (FIFO). Thao tác này ghi phiếu ngay, muốn sửa phải qua quản lý.
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <button onClick={() => setConfirming(false)} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700, fontSize: 14.5 }}>Kiểm tra lại</button>
-                  <button onClick={onConfirmProduce} disabled={saving} style={{ flex: 1.4, minHeight: 48, borderRadius: 12, border: 'none', background: '#F5A623', color: '#24305E', fontWeight: 800, fontSize: 14.5, opacity: saving ? 0.5 : 1 }}>{saving ? 'Đang trừ kho…' : 'Trừ kho & chế biến'}</button>
+                  <button onClick={() => setConfirming(false)} style={{ flex: 1, minHeight: 48, borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700, fontSize: 14.5 }}>Kiểm tra lại</button>
+                  <button onClick={onConfirmProduce} disabled={saving} style={{ flex: 1.4, minHeight: 48, borderRadius: 2, border: 'none', background: '#F5A623', color: '#24305E', fontWeight: 800, fontSize: 14.5, opacity: saving ? 0.5 : 1 }}>{saving ? 'Đang trừ kho…' : 'Trừ kho & chế biến'}</button>
                 </div>
               </div>
             )}

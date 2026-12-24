@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use App\Models\User;
 use App\Models\Employee;
+use App\Support\CredentialLock;
 
 class AuthController extends Controller
 {
@@ -19,9 +20,25 @@ class AuthController extends Controller
             'password' => 'required',
         ]);
 
-        // 2. Xác thực tài khoản admin (users)
-        if (Auth::attempt(['email' => $request->email, 'password' => $request->password])) {
-            $user = User::where('email', $request->email)->firstOrFail();
+        // Đợt 4 mục A: khóa lũy tiến theo tài khoản cho cả 2 nhánh của cổng
+        // /login (Admin User cột password_*; NV username dùng chung bộ đếm
+        // pw_* với phone-login//employee/login) + chiều IP chống dò rải.
+        // Câu báo gộp một câu cho sai/khóa/không tồn tại — không lộ tài
+        // khoản có tồn tại hay đang khóa, không lộ còn mấy lần/phút.
+        $fail = fn () => response()->json([
+            'code' => 'invalid_credentials', 'error' => 'invalid_credentials', 'message' => CredentialLock::PUBLIC_FAIL_MESSAGE,
+        ], 401);
+        if (CredentialLock::ipBlocked('admin_login', $request->ip())) {
+            return $fail();
+        }
+        $adminUser = User::where('email', $request->email)->first();
+        $adminLocked = $adminUser && CredentialLock::isLocked($adminUser, 'password');
+
+        // 2. Xác thực tài khoản admin (users) — đang khóa thì mật khẩu
+        // đúng cũng bị từ chối, không chạy Auth::attempt.
+        if (!$adminLocked && Auth::attempt(['email' => $request->email, 'password' => $request->password])) {
+            $user = $adminUser;
+            CredentialLock::clearFailures($user, 'password');
             // Phán của Đại Vương 2026-11-08: GIỮ hạn token 30 ngày (Sanctum),
             // BỎ cơ chế giết phiên chéo — đăng nhập mới cấp thêm phiên độc
             // lập, KHÔNG thu hồi token 'auth_token' cũ (trước đây mỗi lần
@@ -49,12 +66,19 @@ class AuthController extends Controller
             ]);
         }
 
+        // Sai mật khẩu Admin (tài khoản tồn tại, chưa khóa) → tính bộ đếm
+        // khóa của User. Đang khóa thì không đếm thêm (khóa không tự dài ra).
+        if ($adminUser && !$adminLocked) {
+            CredentialLock::registerFailure($adminUser, 'password', 'admin_login', $request->ip());
+        }
+
         // 2b. Gói 26: thử đăng nhập nhân viên bằng username
         $emp = Employee::with(['role:id,name,permissions', 'branch:id,name'])
             ->where('username', $request->string('email'))
             ->where('is_active', true)
             ->first();
-        if ($emp && $emp->password && Hash::check($request->string('password'), $emp->password)) {
+        if ($emp && $emp->password && !CredentialLock::isLocked($emp, 'pw') && Hash::check($request->string('password'), $emp->password)) {
+            CredentialLock::clearFailures($emp, 'pw');
             // S5: chỉ thu hồi phiên Admin của chính NV ('employee_token') — trước đây
             // xóa TOÀN BỘ token nên đăng nhập Admin giết cả phiên Hub/chấm công/đăng ký ca.
             $emp->tokens()->where('name', 'employee_token')->delete();
@@ -76,9 +100,13 @@ class AuthController extends Controller
             ]);
         }
 
-        return response()->json([
-            'message' => 'Email/tên đăng nhập hoặc mật khẩu không chính xác.'
-        ], 401);
+        // Sai mật khẩu NV (tài khoản tồn tại, chưa khóa) → tính bộ đếm pw_*
+        // dùng chung; mọi lần sai ở cổng này đều tính chiều IP.
+        if ($emp && $emp->password && !CredentialLock::isLocked($emp, 'pw')) {
+            CredentialLock::registerFailure($emp, 'pw', 'admin_login', $request->ip());
+        }
+        CredentialLock::registerIpFailure('admin_login', $request->ip());
+        return $fail();
     }
 
     // §2.0A: đổi mật khẩu tạm ở lần đăng nhập đầu — dùng chung luật mạnh
@@ -97,13 +125,27 @@ class AuthController extends Controller
             'password_confirmation' => 'required|string|same:password',
         ]);
         if (!Hash::check($v['current_password'], $actor->password)) {
+            // Đợt 4 mục A: sai mật khẩu hiện tại tính bộ đếm riêng; đủ 10
+            // lần → thu hồi toàn bộ phiên (buộc đăng nhập lại), KHÔNG khóa
+            // đăng nhập.
+            if (CredentialLock::registerChangePasswordFailure('user', $actor->id)) {
+                $actor->tokens()->delete();
+            }
             return response()->json(['success' => false, 'message' => 'Mật khẩu hiện tại không đúng.'], 422);
         }
+        CredentialLock::clearChangePasswordFailures('user', $actor->id);
         $errors = \App\Support\CustomerPasswordValidator::errors($v['password']);
         if ($errors !== []) {
             return response()->json(['success' => false, 'message' => 'Mật khẩu chưa đạt yêu cầu.', 'errors' => $errors], 422);
         }
         $actor->update(['password' => $v['password'], 'must_change_password' => false]);
+        // Rà soát toàn diện 2026-12-10 (Đợt 1): đổi mật khẩu → thu hồi mọi
+        // token KHÁC của tài khoản (phiên đang gọi giữ nguyên), khớp nếp
+        // phía khách/nhân viên — trước đây là đường duy nhất thiếu thu hồi.
+        $currentToken = $actor->currentAccessToken();
+        $actor->tokens()
+            ->when($currentToken, fn ($q) => $q->where('id', '!=', $currentToken->id))
+            ->delete();
         return response()->json(['success' => true, 'message' => 'Đã đổi mật khẩu.']);
     }
 

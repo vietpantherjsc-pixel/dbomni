@@ -116,8 +116,8 @@ export default function AccountManager() {
                                 <td className="py-2.5 pr-3 text-right">{fmtMoney(a.opening_balance)}</td>
                                 <td className="py-2.5 pr-3 text-right font-semibold text-[#24305E]">{fmtMoney(a.current_balance)}</td>
                                 <td className="py-2.5 text-right whitespace-nowrap">
-                                    <button onClick={() => edit(a)} className="text-blue-600 text-[12px] mr-3">Sửa</button>
-                                    <button onClick={() => remove(a.id)} className="text-red-600 text-[12px]">Xóa</button>
+                                    <button onClick={() => edit(a)} className="m-act text-blue-600 mr-1">Sửa</button>
+                                    <button onClick={() => remove(a.id)} className="m-act text-red-600">Xóa</button>
                                 </td>
                             </tr>
                         ))}
@@ -145,7 +145,7 @@ export default function AccountManager() {
                 <button onClick={save} className="m-btn m-btn-primary text-[13px]">
                     {editingId ? 'Cập nhật' : '+ Thêm quỹ'}
                 </button>
-                {editingId && <button onClick={resetForm} className="text-[13px] text-gray-500">Hủy</button>}
+                {editingId && <button onClick={resetForm} className="m-act text-gray-500">Hủy</button>}
                 {msg && <span className="text-[13px] text-green-600">{msg}</span>}
             </div>
         </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import axios from 'axios';
 import { API } from '../utils/api';
 import HubConfirm from '../components/HubConfirm'; // UX 2026-10-26 (🟡 Hub)
@@ -6,6 +7,7 @@ import HubPinPrompt from '../components/HubPinPrompt'; // Gói phiên Hub (2026-
 import { getStaffSession, clearStaffSession, staffSessionExpired, staffBranchName, saveStaffSession } from '../utils/staffSession';
 import { ensurePinToken, cachedPinToken, clearPinToken } from '../utils/staffPin';
 import SearchInput from '../components/SearchInput';
+import { drawStocktakeAllPNG, drawStocktakePNG } from '../utils/stocktakeExport'; // Vá 2026-12-19: xuất ảnh biên bản tại Hub, cùng nội dung Admin
 
 // Trang nhân viên kiểm kê kho bằng điện thoại (public, KHÔNG cần đăng nhập admin)
 // Phiên CHUNG của Hub (gói phiên Hub 2026-11-05): staff_token/staff_emp/
@@ -24,63 +26,63 @@ const ORANGE = '#F5A623';
 const CSS = `
 .kk-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .kk-wrap button{font-family:inherit;}
-.kk-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.kk-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .kk-hd-user{display:flex;align-items:center;gap:10px;}
 .kk-avatar{width:42px;height:42px;border-radius:50%;flex-shrink:0;background:${ORANGE};color:${NAVY};font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center;}
 .kk-name{font-size:15px;font-weight:700;line-height:1.25;}
 .kk-sub{font-size:12px;opacity:.75;margin-top:1px;}
 .kk-title{font-size:20px;font-weight:800;margin-top:12px;letter-spacing:-.2px;}
-.kk-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:10px;min-height:44px;white-space:nowrap;}
+.kk-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:2px;min-height:44px;white-space:nowrap;}
 .kk-logout:active{transform:scale(.95);}
-.kk-card{background:#fff;border-radius:12px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.kk-card{background:#fff;border-radius:2px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .kk-card h3{font-size:15px;font-weight:700;color:${NAVY};margin-bottom:10px;}
-.kk-bigbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:60px;border:none;border-radius:14px;background:${NAVY};color:#fff;font-size:17px;font-weight:800;}
+.kk-bigbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:60px;border:none;border-radius:2px;background:${NAVY};color:#fff;font-size:17px;font-weight:800;}
 .kk-bigbtn:active{transform:scale(.97);}
 .kk-bigbtn:disabled{opacity:.45;}
-.kk-green{background:#24305E;}
-.kk-orange{background:${ORANGE};}
+.kk-green{background:#24305E;color:#fff;}
+.kk-orange{background:${ORANGE};color:#3A2A00;}
 .kk-outline{background:#fff;border:1.5px solid #e8e9ee;color:${NAVY};}
-.kk-srow{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e8e9ee;border-radius:10px;padding:11px 12px;margin-bottom:8px;min-height:48px;}
+.kk-srow{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e8e9ee;border-radius:2px;padding:11px 12px;margin-bottom:8px;min-height:48px;}
 .kk-srow:last-child{margin-bottom:0;}
 .kk-sn{font-weight:600;font-size:13.5px;line-height:1.4;}
 .kk-sd{font-size:12px;color:#6b7280;margin-top:3px;}
-.kk-badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700;}
+.kk-badge{display:inline-block;padding:2px 9px;border-radius:2px;font-size:11px;font-weight:700;}
 .kk-b-draft{background:#fef3c7;color:#b45309;}
 .kk-b-done{background:#dcfce7;color:#15803d;}
 .kk-empty{text-align:center;color:#6b7280;font-size:13.5px;padding:18px 8px;line-height:1.6;}
-.kk-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
+.kk-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
 .kk-field:focus{outline:none;border-color:${ORANGE};}
 .kk-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
-.kk-msg{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
+.kk-msg{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
 .kk-login{padding:40px 24px;}
 .kk-pin{font-size:30px;font-weight:800;letter-spacing:12px;text-align:center;}
-.kk-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:16px;}
+.kk-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:16px;}
 .kk-send:active{transform:scale(.97);}
 .kk-send:disabled{opacity:.4;}
-.kk-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:999px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:16px;}
+.kk-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:2px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:2px;}
 .kk-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-.kk-note{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
+.kk-note{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
 .kk-searchbar{position:sticky;top:0;z-index:10;background:#f4f5f7;padding:12px 16px 8px;}
 .kk-cat{margin:12px 16px 0;}
 .kk-cat-t{font-size:13px;font-weight:800;color:${NAVY};margin-bottom:8px;text-transform:uppercase;letter-spacing:.4px;}
-.kk-item{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(16,24,40,.06);margin-bottom:8px;display:flex;align-items:center;gap:10px;}
+.kk-item{background:#fff;border-radius:2px;padding:12px;box-shadow:0 1px 3px rgba(16,24,40,.06);margin-bottom:8px;display:flex;align-items:center;gap:10px;}
 .kk-item-n{flex:1;min-width:0;}
 .kk-item-name{font-size:14px;font-weight:600;line-height:1.4;}
 .kk-item-sub{font-size:12px;color:#9ca3af;margin-top:2px;}
-.kk-qty{width:96px;flex-shrink:0;min-height:48px;border:1.5px solid #e8e9ee;border-radius:10px;padding:8px;font-size:16px;font-weight:700;text-align:right;font-family:inherit;}
+.kk-qty{width:96px;flex-shrink:0;min-height:48px;border:1.5px solid #e8e9ee;border-radius:2px;padding:8px;font-size:16px;font-weight:700;text-align:right;font-family:inherit;}
 .kk-qty:focus{outline:none;border-color:${ORANGE};}
 .kk-qty.done{background:#f0fdf4;border-color:#86efac;}
 .kk-foot{position:sticky;bottom:0;z-index:10;background:#f4f5f7;padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;}
-.kk-foot button{flex:1;min-height:52px;border-radius:12px;font-size:15px;font-weight:800;border:none;color:#fff;}
+.kk-foot button{flex:1;min-height:52px;border-radius:2px;font-size:15px;font-weight:800;border:none;}
 .kk-foot button:active{transform:scale(.97);}
 .kk-foot button:disabled{opacity:.45;}
 .kk-modal-ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;}
-.kk-modal{background:#fff;border-radius:16px;max-width:380px;width:100%;padding:20px;}
+.kk-modal{background:#fff;border-radius:2px;max-width:380px;width:100%;padding:20px;}
 .kk-modal h3{font-size:16px;font-weight:800;color:${NAVY};margin-bottom:10px;}
 .kk-modal p{font-size:14px;line-height:1.6;color:#374151;margin-bottom:14px;}
 .kk-modal-btns{display:flex;gap:8px;}
-.kk-modal-btns button{flex:1;min-height:48px;border-radius:12px;font-size:15px;font-weight:700;border:none;}
-.kk-sum{background:#fff;border-radius:12px;margin:12px 16px 0;padding:16px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.kk-modal-btns button{flex:1;min-height:48px;border-radius:2px;font-size:15px;font-weight:700;border:none;}
+.kk-sum{background:#fff;border-radius:2px;margin:12px 16px 0;padding:16px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .kk-sum-row{display:flex;justify-content:space-between;font-size:14px;padding:7px 0;border-bottom:1px dashed #eee;}
 .kk-sum-row:last-child{border-bottom:none;}
 .kk-sum-row b{font-size:16px;color:${NAVY};}
@@ -98,6 +100,11 @@ function fmtDT(dt) {
   const m = String(dt || '').match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
   return m ? m[3] + '/' + m[2] + '/' + m[1] + ' ' + m[4] + ':' + m[5] : String(dt || '');
 }
+// Bổ sung kiểm kho (2026-12-08): ngày lần kiểm trước 'YYYY-MM-DD' -> 'dd/mm/yyyy'
+function fmtDmy(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+}
 function parseQty(v) {
   const s = String(v || '').trim().replace(',', '.');
   if (s === '') return null;
@@ -106,6 +113,21 @@ function parseQty(v) {
 }
 function statusLabel(st) {
   return String(st || '').toLowerCase() === 'draft' ? 'Nháp' : 'Đã chốt';
+}
+// Vá 2026-12-19: nháp số đếm lưu bền trên máy theo NV + CN + phiếu — đăng
+// nhập lại / tải lại trang vẫn khôi phục đúng số đã nhập; chốt/hủy mới xóa.
+function draftKey(empId, branchId, sheetId) {
+  return 'kk_draft_' + (empId || 0) + '_' + (branchId || 0) + '_' + sheetId;
+}
+function readDraft(empId, branchId, sheetId) {
+  try { return JSON.parse(localStorage.getItem(draftKey(empId, branchId, sheetId)) || 'null') || {}; }
+  catch (e) { return {}; }
+}
+function writeDraft(empId, branchId, sheetId, counts) {
+  try { localStorage.setItem(draftKey(empId, branchId, sheetId), JSON.stringify(counts || {})); } catch (e) { /* ignore */ }
+}
+function clearDraft(empId, branchId, sheetId) {
+  try { localStorage.removeItem(draftKey(empId, branchId, sheetId)); } catch (e) { /* ignore */ }
 }
 
 export default function KiemKe() {
@@ -218,6 +240,9 @@ export default function KiemKe() {
           c[String(it.id)] = String(it.counted_qty);
         }
       });
+      // Nháp trên máy thắng số trên máy chủ (số mới nhập chưa kịp lưu nháp)
+      const draft = readDraft(emp && emp.id, sessBranchId, d.id);
+      Object.keys(draft).forEach((k) => { if (draft[k] !== '' && draft[k] != null) c[k] = String(draft[k]); });
       setCounts(c);
       setSearch('');
       setScreen('count');
@@ -272,6 +297,7 @@ export default function KiemKe() {
     setAskCancel(false);
     try {
       await axios.delete(API + '/employee/stocktakes/' + sheetId, auth(token));
+      clearDraft(emp && emp.id, sessBranchId, sheetId);
       toast('Đã hủy phiếu.');
       setScreen('home'); setSheetId(null); setItems([]); setCounts({});
       loadSheets(token);
@@ -318,6 +344,22 @@ export default function KiemKe() {
   const [pinErr, setPinErr] = useState('');
   const doConfirm = async () => {
     setShowConfirm(false);
+    // Vá 2026-12-19: lưu số đếm lên máy chủ trước khi chốt (trước đây chốt
+    // thẳng, số chưa bấm Lưu nháp không nằm trên máy chủ)
+    const payload = [];
+    items.forEach((it) => {
+      const n = parseQty(counts[String(it.id)]);
+      if (n !== null) payload.push({ stocktake_item_id: it.id, counted_qty: n });
+    });
+    if (payload.length) {
+      try {
+        await axios.patch(API + '/employee/stocktakes/' + sheetId + '/counts', { items: payload }, auth(token));
+      } catch (e) {
+        if (expired(e)) return;
+        toastErr(errMsg(e, 'Chưa lưu được số đếm, vui lòng thử lại.'));
+        return;
+      }
+    }
     const cached = cachedPinToken('stocktake_confirm');
     if (cached) { await doConfirmWithPin(cached); return; }
     setPinErr(''); setPinPrompt(true);
@@ -329,8 +371,13 @@ export default function KiemKe() {
       setPinPrompt(false);
       await doConfirmWithPin(t);
     } catch (e) {
+      // Vá 2026-12-19: sai PIN (pin_invalid) chỉ báo tại chỗ, giữ phiên +
+      // dữ liệu đang nhập; chỉ 401 thật (không phải pin_invalid) mới hết phiên.
+      if (e && e.response && e.response.data && e.response.data.code === 'pin_invalid') {
+        setPinErr('Mã PIN không đúng, vui lòng nhập lại.'); return;
+      }
       if (e && e.response && e.response.status === 401) { expired(e); return; }
-      setPinErr(errMsg(e, 'Mã PIN không đúng.'));
+      setPinErr(errMsg(e, 'Mã PIN không đúng, vui lòng nhập lại.'));
     } finally { setPinBusy(false); }
   };
   const doConfirmWithPin = async (pinToken) => {
@@ -343,7 +390,8 @@ export default function KiemKe() {
         const n = parseQty(counts[String(it.id)]);
         if (n !== null && Math.abs(n - parseFloat(it.system_qty || 0)) > 0.000001) diff += 1;
       });
-      setSummary({ total, diff });
+      clearDraft(emp && emp.id, sessBranchId, sheetId);
+      setSummary({ total, diff, sheetId });
       setScreen('done');
       loadSheets(token);
     } catch (e) {
@@ -395,6 +443,52 @@ export default function KiemKe() {
     [counts]
   );
 
+  // Vá 2026-12-19: mọi lần nhập số đều ghi nháp bền ngay
+  useEffect(() => {
+    if (screen === 'count' && sheetId) writeDraft(emp && emp.id, sessBranchId, sheetId, counts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counts, sheetId, screen]);
+
+  // Vá 2026-12-19: dựng dữ kiện biên bản từ phiếu để xuất ảnh (toàn phiếu/nhóm)
+  const buildReceipt = (sheet, list, countsMap) => {
+    const dt = sheet && (sheet.checked_at || sheet.created_at) ? new Date(sheet.checked_at || sheet.created_at) : new Date();
+    const pad = (x) => String(x).padStart(2, '0');
+    const groupMap = {};
+    const rows = (list || []).map((it) => {
+      const cat = (it.material || {}).category || {};
+      const catId = cat.id ?? 0;
+      if (!groupMap[catId]) groupMap[catId] = { id: catId, name: cat.name || 'Chưa phân loại' };
+      const countedRaw = countsMap && countsMap[String(it.id)] !== undefined && countsMap[String(it.id)] !== ''
+        ? countsMap[String(it.id)] : it.counted_qty;
+      const counted = countedRaw == null || countedRaw === '' ? 0 : Number(String(countedRaw).replace(',', '.'));
+      const system = Number(it.system_qty || 0);
+      return {
+        catId, name: (it.material || {}).name || '—', unit: (it.material || {}).unit || '',
+        system, counted, d: Math.round((counted - system) * 100) / 100,
+        prevQty: it.prev_counted_qty ?? null, prevDate: it.prev_checked_date ?? null,
+      };
+    });
+    return {
+      id: sheet ? sheet.id : sheetId,
+      date: dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()),
+      time: pad(dt.getHours()) + ':' + pad(dt.getMinutes()),
+      checker: (emp && emp.full_name) || '—',
+      branchName: (sheet && sheet.branch_name) || staffBranchName(session) || (emp && emp.branch_name) || '—',
+      groups: Object.values(groupMap), rows,
+    };
+  };
+  const exportSheetImage = async (s) => {
+    setBusy(true);
+    try {
+      const r = await axios.get(API + '/employee/stocktakes/' + s.id, auth(token));
+      const d = (r.data && r.data.data) || {};
+      drawStocktakeAllPNG(buildReceipt({ ...d, branch_name: s.branch_name }, d.items || [], null));
+    } catch (e) {
+      if (expired(e)) return;
+      toastErr(errMsg(e, 'Không xuất được ảnh biên bản.'));
+    } finally { setBusy(false); }
+  };
+
   // Gói phiên Hub (2026-11-05): không còn đăng nhập riêng — chưa có phiên
   // chung thì hướng NV về Cổng nhân viên đăng nhập 1 lần.
   if (!token) {
@@ -402,9 +496,9 @@ export default function KiemKe() {
       <div className="kk-wrap">
         <style>{CSS}</style>
         <div className="kk-login">
-          <div className="kk-hd" style={{ borderRadius: 12 }}>
+          <div className="kk-hd" style={{ borderRadius: 2 }}>
             <button onClick={goHub} aria-label="Quay lại hub"
-              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 10, minHeight: 44, marginBottom: 8 }}>&#8249; Hub</button>
+              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 2, minHeight: 44, marginBottom: 8 }}>‹ Quay lại</button>
             <div className="kk-title">📦 Kiểm kê kho</div>
             <div className="kk-sub">Trang này dùng chung phiên đăng nhập của Cổng nhân viên</div>
           </div>
@@ -423,18 +517,7 @@ export default function KiemKe() {
     <div className="kk-wrap">
       <style>{CSS}</style>
 
-      <header className="kk-hd">
-        <div className="kk-hd-user">
-          <div className="kk-avatar">{avatarLetter}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="kk-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-            <div className="kk-sub">{staffBranchName(session) || (emp && emp.branch_name) || ''}</div>
-          </div>
-          <button className="kk-logout" onClick={goHub} aria-label="Quay lại hub">‹ Hub</button>
-          <button className="kk-logout" onClick={logout} aria-label="Đăng xuất">Đăng xuất</button>
-        </div>
-        <div className="kk-title">📦 Kiểm kê kho</div>
-      </header>
+      <HubHeader icon="📦" title="Kiểm kê kho" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={staffBranchName(session) || (emp && emp.branch_name) || ''} onBack={goHub} onLogout={logout} />
 
       {screen === 'home' && (
         <React.Fragment>
@@ -463,7 +546,7 @@ export default function KiemKe() {
                           setSelCats(next);
                         }}
                         style={{
-                          padding: '10px 14px', minHeight: 44, fontSize: 13, borderRadius: 20, border: '1px solid',
+                          padding: '10px 14px', minHeight: 44, fontSize: 13, borderRadius: 2, border: '1px solid',
                           borderColor: on ? '#24305E' : '#ddd',
                           background: on ? '#24305E' : '#fff',
                           color: on ? '#fff' : '#333',
@@ -508,7 +591,15 @@ export default function KiemKe() {
                         </span>
                       </div>
                     </div>
-                    {isDraft && <div style={{ fontSize: 20, color: NAVY }}>›</div>}
+                    {isDraft
+                      ? <div style={{ fontSize: 20, color: NAVY }}>›</div>
+                      : (
+                        <button disabled={busy}
+                          onClick={(ev) => { ev.stopPropagation(); exportSheetImage(s); }}
+                          style={{ minHeight: 44, padding: '0 12px', borderRadius: 2, border: 'none', background: NAVY, color: '#fff', fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap' }}>
+                          ⬇ Xuất ảnh
+                        </button>
+                      )}
                   </div>
                 );
               })
@@ -526,11 +617,11 @@ export default function KiemKe() {
           {/* Gói 55 p11w: nút quay lại + hủy nháp */}
           <div style={{ display: 'flex', gap: 8, padding: '12px 16px 0' }}>
             <button onClick={() => { setScreen('home'); loadSheets(token); }}
-              style={{ flex: 1, padding: '10px', border: '1px solid #ddd', borderRadius: 10, background: '#fff', fontSize: 14 }}>
+              style={{ flex: 1, padding: '10px', border: '1px solid #ddd', borderRadius: 2, background: '#fff', fontSize: 14 }}>
               ‹ Quay lại
             </button>
             <button onClick={() => setAskCancel(true)}
-              style={{ flex: 1, padding: '10px', border: '1px solid #dc3545', borderRadius: 10, background: '#fff', color: '#dc3545', fontSize: 14 }}>
+              style={{ flex: 1, padding: '10px', border: '1px solid #dc3545', borderRadius: 2, background: '#fff', color: '#dc3545', fontSize: 14 }}>
               Hủy phiếu
             </button>
           </div>
@@ -550,7 +641,7 @@ export default function KiemKe() {
                 />
               </div>
               <button onClick={() => setShowAddPicker(true)}
-                style={{ minHeight: 48, padding: '0 14px', borderRadius: 12, border: 'none', background: '#24305E', color: '#fff', fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap' }}>
+                style={{ minHeight: 48, padding: '0 14px', borderRadius: 2, border: 'none', background: '#24305E', color: '#fff', fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap' }}>
                 + Thêm NL
               </button>
             </div>
@@ -574,6 +665,13 @@ export default function KiemKe() {
                       <div className="kk-item-n">
                         <div className="kk-item-name">{(it.material || {}).name}</div>
                         <div className="kk-item-sub">Đơn vị: {(it.material || {}).unit || (allMaterials.find((m) => m.id === it.material_id) || {}).unit || '—'}</div>
+                        {/* Bổ sung kiểm kho (2026-12-08) hạng mục 1: cột đối chiếu lần kiểm
+                            gần nhất — chỉ đọc, nền xám; KHÔNG điền sẵn vào ô nhập hôm nay. */}
+                        <div className="kk-item-sub" style={{ background: '#f1f2f6', borderRadius: 2, padding: '2px 6px', display: 'inline-block', marginTop: 3 }}>
+                          {it.prev_counted_qty !== null && it.prev_counted_qty !== undefined
+                            ? 'Tồn TT ngày ' + fmtDmy(it.prev_checked_date) + ': ' + String(it.prev_counted_qty).replace('.', ',')
+                            : 'Tồn TT lần trước: —'}
+                        </div>
                         {/* Gói 56: blind count — trang này chỉ dành cho NV (đăng nhập PIN),
                             luôn ẩn tồn hệ thống để NV đếm khách quan. Admin xem tồn ở trang kho. */}
                       </div>
@@ -647,7 +745,17 @@ export default function KiemKe() {
             <h3 style={{ fontSize: 16, fontWeight: 800, color: NAVY, marginBottom: 8 }}>✓ Đã chốt kiểm kê</h3>
             <div className="kk-sum-row"><span>Tổng số dòng</span><b>{summary.total}</b></div>
             <div className="kk-sum-row"><span>Số dòng chênh lệch</span><b>{summary.diff}</b></div>
-            <button className="kk-bigbtn" style={{ marginTop: 14 }} onClick={goHome}>← Về trang chính</button>
+            <button className="kk-bigbtn" style={{ marginTop: 14 }}
+              onClick={() => drawStocktakeAllPNG(buildReceipt({ id: summary.sheetId, checked_at: new Date().toISOString() }, items, counts))}>
+              ⬇ Xuất ảnh biên bản toàn phiếu
+            </button>
+            {buildReceipt({ id: summary.sheetId }, items, counts).groups.map((g) => (
+              <button key={g.id} className="kk-bigbtn" style={{ marginTop: 8, background: '#fff', color: NAVY, border: '1.5px solid #e8e9ee', fontSize: 15, minHeight: 52 }}
+                onClick={() => drawStocktakePNG(buildReceipt({ id: summary.sheetId, checked_at: new Date().toISOString() }, items, counts), g)}>
+                ⬇ Ảnh nhóm: {g.name}
+              </button>
+            ))}
+            <button className="kk-bigbtn" style={{ marginTop: 14, background: '#fff', color: NAVY, border: '1.5px solid #e8e9ee' }} onClick={goHome}>← Về trang chính</button>
           </section>
         </React.Fragment>
       )}
@@ -726,7 +834,7 @@ function AddMaterialPicker({ allMaterials, existingIds, categories, onClose, onA
                 <button key={m.id} onClick={() => toggle(m.id)}
                   style={{
                     width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                    padding: '10px 12px', marginBottom: 6, borderRadius: 10, border: '1px solid',
+                    padding: '10px 12px', marginBottom: 6, borderRadius: 2, border: '1px solid',
                     borderColor: picked.has(m.id) ? '#24305E' : '#eee',
                     background: picked.has(m.id) ? '#eef2ff' : '#fff',
                     fontSize: 14, textAlign: 'left',

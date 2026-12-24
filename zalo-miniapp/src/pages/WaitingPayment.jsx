@@ -95,9 +95,12 @@ export default function WaitingPayment() {
       try {
         sdkRes = await openCheckout(res.sdk_params);
       } catch (e) {
-        // Mục 2 gói vá sau vòng S: nối chi tiết lỗi gốc (chặng/name/message
-        // do checkoutSdk gắn vào message) — không nuốt trắng như catch cũ.
-        setRepayErr('Không mở được trang thanh toán của Zalo. Đơn của bạn đã được lưu — bạn có thể thanh toán lại trong mục Đơn hàng.' + (e?.message ? ` [${e.message}]` : ''));
+        // Vá 2026-12-08: phía khách chỉ hiện câu thân thiện; chi tiết SDK
+        // chỉ ghi log chẩn đoán (console.warn này + log trong checkoutSdk)
+        // — bản Mục 2 sau vòng S từng nối chi tiết gốc vào thông báo, đã
+        // lọt chữ kỹ thuật ra màn hình, phạm lệ cấm hiện chữ code.
+        console.warn('Không mở được Checkout SDK (thanh toán lại):', e);
+        setRepayErr('Không mở được trang thanh toán của Zalo. Đơn của bạn đã được lưu — bạn có thể thanh toán lại trong mục Đơn hàng.');
         return;
       }
       if (sdkRes?.orderId) {

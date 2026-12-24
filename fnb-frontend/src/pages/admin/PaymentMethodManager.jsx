@@ -141,7 +141,7 @@ export default function PaymentMethodManager() {
                 </td>
                 <td className="py-2.5 pr-3 font-medium">{m.name}</td>
                 <td className="py-2.5 pr-3">
-                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#eef0f8] text-[#24305E]">
+                  <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-[#eef0f8] text-[#24305E]">
                     {TYPES.find((t) => t.code === m.type)?.name || m.type}
                   </span>
                 </td>
@@ -152,7 +152,7 @@ export default function PaymentMethodManager() {
                       return (
                         <button key={c.code} type="button" title={`${c.name}: ${on ? 'bật' : 'tắt'}`}
                           onClick={() => toggleRowChannel(m, c.code)}
-                          className="text-[11px] px-2 py-1 rounded-full border"
+                          className="text-[11px] px-2 py-1 rounded-[2px] border"
                           style={on ? { background: 'var(--m-primary)', color: '#fff', borderColor: 'var(--m-primary)' } : { color: 'var(--m-ink-faint)' }}>
                           {c.name}
                         </button>
@@ -162,16 +162,16 @@ export default function PaymentMethodManager() {
                 </td>
                 <td className="py-2.5 pr-3">
                   <button type="button" onClick={() => toggleActive(m)} title={m.is_active ? 'Đang bật — bấm để tắt' : 'Đang tắt — bấm để bật'}
-                    className="relative inline-flex w-10 h-5.5 rounded-full transition-colors align-middle"
-                    style={{ background: m.is_active ? '#22c55e' : '#d1d5db', height: 22 }}>
-                    <span className="absolute top-0.5 w-[18px] h-[18px] rounded-full bg-white shadow transition-all"
-                      style={{ left: m.is_active ? 20 : 2 }} />
+                    className="relative inline-flex w-12 rounded-full transition-colors align-middle shrink-0"
+                    style={{ background: m.is_active ? '#22c55e' : '#d1d5db', height: 26 }}>
+                    <span className="absolute w-5 h-5 rounded-full bg-white shadow transition-all"
+                      style={{ top: 3, left: m.is_active ? 25 : 3 }} />
                   </button>
                   <span className="ml-2 text-[12px] text-gray-500">{m.is_active ? 'Bật' : 'Tắt'}</span>
                 </td>
                 <td className="py-2.5 text-right whitespace-nowrap">
-                  <button onClick={() => openEdit(m)} className="text-blue-600 text-[12px] mr-3">Sửa</button>
-                  <button onClick={() => remove(m.id)} className="text-red-600 text-[12px]">Xóa</button>
+                  <button onClick={() => openEdit(m)} className="m-act text-blue-600 mr-1">Sửa</button>
+                  <button onClick={() => remove(m.id)} className="m-act text-red-600">Xóa</button>
                 </td>
               </tr>
             ))}
@@ -205,7 +205,7 @@ export default function PaymentMethodManager() {
                 <div className="flex gap-1.5 flex-wrap mt-1">
                   {CHANNELS.map((c) => (
                     <button key={c.code} type="button" onClick={() => toggleChannel(c.code)}
-                      className="text-[12px] px-3 py-1.5 rounded-full border"
+                      className="text-[12px] px-3 py-1.5 rounded-[2px] border min-h-[36px]"
                       style={chOn(form.channels, c.code) ? { background: 'var(--m-primary)', color: '#fff', borderColor: 'var(--m-primary)' } : {}}>
                       {c.name}
                     </button>

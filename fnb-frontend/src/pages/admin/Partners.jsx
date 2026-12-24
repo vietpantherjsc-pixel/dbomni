@@ -210,7 +210,7 @@ const Partners = () => {
                                             <div className="font-medium">{r.name}</div>
                                             <div className="text-[11.5px] text-gray-400">{r.code}</div>
                                             {!r.is_active && (
-                                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Ngừng hợp tác</span>
+                                                <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-gray-100 text-gray-500">Ngừng hợp tác</span>
                                             )}
                                         </td>
                                         <td className="px-4 py-3">{TYPE_LABEL[r.type] || r.type}</td>
@@ -356,12 +356,12 @@ const Partners = () => {
                                             <td className="px-3 py-2 text-right">{fmtMoney(v.paid_amount)}</td>
                                             <td className="px-3 py-2 text-right font-semibold">
                                                 {v.remaining > 0 ? <span className="text-red-700">{fmtMoney(v.remaining)}</span>
-                                                    : <span className="text-[11px] px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">Đã xong</span>}
+                                                    : <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-green-50 text-green-700 border border-green-200">Đã xong</span>}
                                             </td>
                                             <td className="px-3 py-2 text-right">
                                                 {v.remaining > 0 && (
                                                     <button onClick={() => startPay(v)}
-                                                        className="px-3 py-1.5 bg-green-600 text-white rounded-lg text-[12px] min-h-[36px]">Thanh toán</button>
+                                                        className="px-3 py-1.5 bg-green-700 text-white rounded-lg text-[12px] min-h-[36px]">Thanh toán</button>
                                                 )}
                                             </td>
                                         </tr>
@@ -398,7 +398,7 @@ const Partners = () => {
                                     <button onClick={() => setPayFor(null)}
                                         className="flex-1 py-2.5 border border-gray-300 rounded-lg text-[13px] min-h-[44px]">Hủy</button>
                                     <button onClick={handlePay} disabled={paying}
-                                        className="flex-1 py-2.5 bg-green-600 text-white rounded-lg text-[13px] font-medium min-h-[44px] disabled:opacity-50">
+                                        className="flex-1 py-2.5 bg-green-700 text-white rounded-lg text-[13px] font-medium min-h-[44px] disabled:opacity-50">
                                         {paying ? 'Đang xử lý...' : 'Xác nhận thanh toán'}
                                     </button>
                                 </div>

@@ -10,9 +10,14 @@ use Illuminate\Support\Facades\Log;
 // Áp mẫu Thu ngân §6 — Đại Vương chốt 2026-11-10 (bỏ P&L khỏi mẫu Thu ngân),
 // PM chốt Đường 1 (lệnh artisan idempotent) cùng ngày.
 //
-// Mẫu chốt (8 lá): bỏ `reports.pnl.view` + các lá báo cáo còn lại, cấp thêm
+// Mẫu chốt (9 lá): bỏ `reports.pnl.view` + các lá báo cáo còn lại, cấp thêm
 // `orders.discount` (Thu ngân hiện chưa có — khớp ca nghiệm thu S-02 "đặt
 // đơn + giảm giá được"); thu-chi không cấp.
+// Bổ sung 2026-11-25 (điểm D, POS hợp nhất — Đại Vương phán): + lá
+// `customers.list.create` để Thu ngân tạo nhanh khách tại POS (8 → 9 lá).
+// Lệ cũ giữ nguyên: lệnh CHỈ áp cho role đang đúng tập mặc định sau chuyển
+// đổi; role đã ở mẫu 8 lá cũ hoặc đã tùy biến thì BỎ QUA — không có đường
+// tự cộng lá vào vai đang tồn tại (vai cũ muốn có lá: gán tay hoặc tạo lại).
 //
 // GÁC AN TOÀN — không đè tùy biến: chỉ áp khi tập lá hiện tại của role ĐÚNG
 // BẰNG tập mặc định sau chuyển đổi §5 (15 lá = kết quả permissions:migrate-tree
@@ -28,7 +33,9 @@ class ApplyCashierTemplate extends Command
 
     private const ROLE_NAME = 'Thu ngân';
 
-    // Tập mẫu chốt §6 (8 lá).
+    // Tập mẫu chốt §6 (9 lá — bổ sung customers.list.create 2026-11-25;
+    // Đợt 1 khóa cổng quyền 2026-12-11 bổ sung 2 lá ca két POS = 11 lá).
+    // Thu ngân chỉ thao tác POS + Hub: không lá R&D, không lá Admin.
     private const TEMPLATE = [
         'dashboard.view',
         'orders.list.view',
@@ -36,32 +43,14 @@ class ApplyCashierTemplate extends Command
         'orders.edit',
         'orders.discount',
         'customers.list.view',
+        'customers.list.create',
         'reports.overview.view',
         'reports.revenue.view',
+        'finance.shifts.view',
+        'finance.shifts.operate',
     ];
 
-    // Tập mặc định sau chuyển đổi §5 (15 lá) — điều kiện tiên quyết để áp:
-    // dashboard.view + (orders.view/create/edit nở) + customers.list.view
-    // + reports.view nở thành 10 lá reports (9 lá *.view + revenue.export);
-    // 5 khóa chết của bộ khóa gốc (products.view · customers.create ·
-    // customers.edit · promotions.view · tables.view) đã bị migrate-tree bỏ.
-    private const DEFAULT_AFTER_MIGRATION = [
-        'dashboard.view',
-        'orders.list.view',
-        'orders.create',
-        'orders.edit',
-        'customers.list.view',
-        'reports.overview.view',
-        'reports.revenue.view',
-        'reports.revenue.export',
-        'reports.pnl.view',
-        'reports.cash.view',
-        'reports.inventory.view',
-        'reports.hr.view',
-        'reports.operations.view',
-        'reports.menu.view',
-        'reports.cancelled.view',
-    ];
+
 
     public function handle(): int
     {
@@ -78,10 +67,6 @@ class ApplyCashierTemplate extends Command
         $order = array_flip($grantable);
         $template = self::TEMPLATE;
         usort($template, fn ($a, $b) => ($order[$a] ?? 9999) <=> ($order[$b] ?? 9999));
-        $templateSet = $template;
-        sort($templateSet);
-        $defaultSet = self::DEFAULT_AFTER_MIGRATION;
-        sort($defaultSet);
 
         $roles = Role::where('name', self::ROLE_NAME)->orderBy('id')->get();
         if ($roles->isEmpty()) {
@@ -91,35 +76,27 @@ class ApplyCashierTemplate extends Command
 
         foreach ($roles as $role) {
             $before = array_values(array_unique($role->permissions ?? []));
-            $beforeSet = $before;
-            sort($beforeSet);
 
-            // Đã ở mẫu -> idempotent, không đổi.
-            if ($beforeSet === $templateSet) {
-                $this->line("Role #{$role->id} {$role->name}: đã ở mẫu §6 (" . count($template) . ' lá), không đổi.');
+            // Đợt 1 khóa cổng quyền (2026-12-11, vá §PD): CỘNG THÊM lá mẫu
+            // còn thiếu, KHÔNG BAO GIỜ gỡ lá nào — vai mẫu nhận diện theo
+            // tên chức vụ, tập lá hiện tại lệch mẫu đời trước (production:
+            // Thu ngân 8 lá, QLCH 154 lá) vẫn được cấp bổ sung phần thiếu;
+            // lá tùy biến tay được giữ nguyên vì chỉ cộng, không đè.
+            $missing = array_values(array_diff($template, $before));
+            if ($missing === []) {
+                $this->line("Role #{$role->id} {$role->name}: đã đủ " . count($template) . ' lá mẫu, không đổi.');
                 continue;
             }
 
-            // Lệch cả mẫu lẫn tập mặc định -> đã tùy biến tay: bỏ qua + cảnh báo.
-            if ($beforeSet !== $defaultSet) {
-                $this->warn("Role #{$role->id} {$role->name}: tập quyền hiện tại (" . count($before) . ' lá) lệch tập mặc định sau chuyển đổi — BỎ QUA, không đè tùy biến.');
-                $this->line('  Hiện tại: ' . implode(', ', $before));
-                Log::warning('permissions:apply-cashier-template skipped', [
-                    'role_id' => $role->id, 'role' => $role->name, 'before' => $before,
-                    'reason' => 'tap-quyen-lech-mac-dinh',
-                ]);
-                continue;
-            }
-
-            // Đúng tập mặc định -> áp mẫu, log trước/sau như migrate-tree.
-            $this->info("Role #{$role->id} {$role->name}: " . count($before) . ' lá mặc định → ' . count($template) . ' lá mẫu §6.');
-            $this->line('  Trước: ' . implode(', ', $before));
-            $this->line('  Sau:   ' . implode(', ', $template));
+            $after = array_values(array_unique(array_merge($before, $missing)));
+            usort($after, fn ($a, $b) => ($order[$a] ?? 9999) <=> ($order[$b] ?? 9999));
+            $this->info("Role #{$role->id} {$role->name}: " . count($before) . ' lá → ' . count($after) . ' lá (cộng thêm ' . count($missing) . ' lá mẫu còn thiếu, không gỡ lá nào).');
+            $this->line('  Cộng thêm: ' . implode(', ', $missing));
             Log::info('permissions:apply-cashier-template', [
                 'role_id' => $role->id, 'role' => $role->name,
-                'before' => $before, 'after' => $template,
+                'before' => $before, 'added' => $missing, 'after' => $after,
             ]);
-            $role->permissions = $template;
+            $role->permissions = $after;
             $role->save();
         }
 

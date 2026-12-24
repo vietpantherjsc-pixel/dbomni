@@ -61,6 +61,14 @@ class StocktakeController extends Controller
     {
         $stocktake = Stocktake::with(['items.material.category', 'user', 'branch'])->findOrFail($id); // Gói 22: kèm loại NL
         if ($deny = $this->denyStocktakeBranch($request, $stocktake->branch_id)) return $deny;
+        // Spec bổ sung kiểm kho (2026-12-08) hạng mục 1: cột đối chiếu lần kiểm
+        // gần nhất — tính lúc đọc, gắn vào từng dòng (không lưu DB).
+        $prev = Stocktake::prevCountsFor($stocktake);
+        foreach ($stocktake->items as $it) {
+            $p = $prev[(int) $it->material_id] ?? null;
+            $it->setAttribute('prev_counted_qty', $p['qty'] ?? null);
+            $it->setAttribute('prev_checked_date', $p['date'] ?? null);
+        }
         return response()->json(['success' => true, 'data' => $stocktake]);
     }
 
@@ -231,7 +239,7 @@ class StocktakeController extends Controller
                             $refCost = $costQty > 0
                                 ? (float) $batches->sum(fn($b) => (float) $b->current_quantity * (float) $b->unit_cost) / $costQty
                                 : 0;
-                            Batch::create([
+                            $adjBatch = Batch::create([
                                 'branch_id' => $stocktake->branch_id,
                                 'material_id' => $item->material_id,
                                 // Ngoại lệ luật định dạng mã (Đại Vương chốt 2026-10-21 ~23:14): họ DC-ST giữ '-'
@@ -242,6 +250,19 @@ class StocktakeController extends Controller
                                 'unit_cost' => $refCost,
                                 'status' => 'active',
                             ]);
+                            // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec
+                            // mục 1.6): phía tăng ghi 1 dòng nhập (âm = tăng tồn)
+                            // gắn lô DC-ST vừa tạo, cùng transaction chốt.
+                            \App\Models\StockMovement::create([
+                                'branch_id' => $stocktake->branch_id,
+                                'material_id' => $item->material_id,
+                                'batch_id' => $adjBatch->id,
+                                'quantity' => -$diffQty,
+                                'unit_cost' => $refCost,
+                                'reference_type' => 'stocktake',
+                                'reference_id' => $stocktake->id,
+                                'note' => 'Chốt kiểm kê kèm cân bằng ' . ($stocktake->code ?: ('#' . $stocktake->id)),
+                            ]);
                         } elseif ($diffQty < 0) {
                             // Thừa: trừ dần từ lô hết hạn trước (FIFO)
                             $need = abs($diffQty);
@@ -251,6 +272,20 @@ class StocktakeController extends Controller
                                 $b->current_quantity = (float) $b->current_quantity - $take;
                                 if ($b->current_quantity <= 0) $b->status = 'exhausted';
                                 $b->save();
+                                // Spec 1.6: phía giảm ghi theo TỪNG lô bị trừ
+                                // (dương = giảm tồn), cùng mẫu các đường trừ FIFO.
+                                if ($take > 0) {
+                                    \App\Models\StockMovement::create([
+                                        'branch_id' => $stocktake->branch_id,
+                                        'material_id' => $item->material_id,
+                                        'batch_id' => $b->id,
+                                        'quantity' => $take,
+                                        'unit_cost' => (float) $b->unit_cost,
+                                        'reference_type' => 'stocktake',
+                                        'reference_id' => $stocktake->id,
+                                        'note' => 'Chốt kiểm kê kèm cân bằng ' . ($stocktake->code ?: ('#' . $stocktake->id)),
+                                    ]);
+                                }
                                 $need -= $take;
                             }
                         }
@@ -262,6 +297,17 @@ class StocktakeController extends Controller
                     'rows' => $rows,
                 ];
             });
+
+            // Spec bổ sung kiểm kho (2026-12-08) hạng mục 1: gắn cột đối chiếu
+            // lần kiểm gần nhất vào từng dòng của đáp chốt (tính lúc đọc theo
+            // checked_at của chính phiếu vừa chốt; phiếu này bị loại khỏi nguồn).
+            $prevMap = Stocktake::prevCountsFor($result['stocktake']->load('items'));
+            $result['rows'] = array_map(function ($r) use ($prevMap) {
+                $p = $prevMap[(int) $r['material_id']] ?? null;
+                $r['prev_counted_qty'] = $p['qty'] ?? null;
+                $r['prev_checked_date'] = $p['date'] ?? null;
+                return $r;
+            }, $result['rows']);
 
             // Gói 55 p11b: tổng giá trị chênh vượt ngưỡng → tự sinh đề xuất điều chỉnh (chờ duyệt)
             // Bọc try/catch để không làm hỏng kết quả chốt nếu sinh đề xuất lỗi

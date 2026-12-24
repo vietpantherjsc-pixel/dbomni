@@ -73,7 +73,10 @@ class CatalogCache
 
     public static function displayMenusKey(bool $isOnline, bool $unique, int $branchId): string
     {
-        return 'cat:v' . self::version() . ':display-menus:'
+        // `slim1`: Đợt 4 PA-1 đổi hình dạng payload (lọc trường theo bề
+        // mặt). Đổi khóa để bản đệm cũ chứa trường nội bộ không còn được
+        // phục vụ sau khi nạp code, kể cả bản sao stale.
+        return 'cat:v' . self::version() . ':display-menus-slim1:'
             . ($isOnline ? 'online' : 'pos') . ':' . ($unique ? '1' : '0')
             . ':branch:' . $branchId;
     }

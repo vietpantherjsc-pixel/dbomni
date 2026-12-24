@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, fmt, getProfile, profileIdentity, authWithZalo } from '../../api';
+import { api, fmt, getProfile, profileIdentity, authWithZalo, getSession } from '../../api';
 import ConsentCheck from '../../components/ConsentCheck';
 import { generateSchedule, scoreFromCounters, casualParams, casualType } from './hungTranChauEngine';
 // Tài sản hình NGUYÊN BẢN của Đại Vương (không vẽ lại): chi tiết chữ K +
@@ -9,14 +9,22 @@ import { generateSchedule, scoreFromCounters, casualParams, casualType } from '.
 // (gamehungtranchau.png) bằng tách nền trắng→trong suốt, giữ nguyên nét.
 import kSunUrl from '../../assets/daybreak-k-sun.png';
 import cupUrl from '../../assets/game-cup.png';
+import cupInlineUrl from '../../assets/game-cup.png?inline';
+import logoFullInlineUrl from '../../assets/daybreak-logo-full.png?inline';
 import pearlUrl from '../../assets/game-pearl.png';
 import leafUrl from '../../assets/game-tea-leaf.png';
 import coffeeUrl from '../../assets/game-coffee-bean.png';
 import burntUrl from '../../assets/game-burnt-bean.png';
 import specialUrl from '../../assets/game-special.png';
 
-const kSunImg = new Image();
-kSunImg.src = kSunUrl;
+// Ảnh cho THẺ CHIA SẺ phải là data-URL (?inline): bản file rời bị webview
+// Zalo coi là khác nguồn — vẽ lên canvas thì được nhưng toDataURL nổ
+// SecurityError (kết án bằng châm chẩn đoán trên máy thật 2026-11-13:
+// "SecurityError · canvas-ok"). Các chỗ HIỂN THỊ (<img>) vẫn dùng file rời.
+const cardCupImg = new Image();
+cardCupImg.src = cupInlineUrl;
+const cardLogoImg = new Image();
+cardLogoImg.src = logoFullInlineUrl;
 const SPRITES = {};
 for (const [key, url] of Object.entries({ cup: cupUrl, pearl: pearlUrl, leaf: leafUrl, coffee: coffeeUrl, burnt: burntUrl, sun: specialUrl })) {
   const im = new Image();
@@ -85,12 +93,12 @@ export function SunMarkIcon({ size = 16, style }) {
 }
 
 // ---------- Ly hứng (tranh gốc của Đại Vương) tại (cx, top), bề ngang w ----------
-export function drawCup(ctx, cx, top, w) {
+export function drawCup(ctx, cx, top, w, img = SPRITES.cup) {
   // Ly = tranh nguyên bản của Đại Vương đã có sẵn logo trên thân (không đè
   // thêm lớp logo nào). Giữ khung hình học cũ: chiều cao = 1,35 × bề ngang
   // danh nghĩa; bề ngang thật theo tỉ lệ ảnh, canh giữa tại cx.
+  // Tham số img: thẻ chia sẻ truyền bản data-URL để canvas không bị vấy.
   const h = w * 1.35;
-  const img = SPRITES.cup;
   if (img.complete && img.naturalWidth > 0) {
     const iw = (h * img.naturalWidth) / img.naturalHeight;
     ctx.drawImage(img, cx - iw / 2, top, iw, h);
@@ -124,8 +132,9 @@ export default function HungTranChau() {
   // định danh bấm chế độ có thưởng → lời dẫn + nút Zalo (dùng chung authWithZalo
   // và component đồng ý với trang Tài khoản, không chép luồng thứ hai).
   const [gameAgree, setGameAgree] = useState(false);
+  const [gameMarketing, setGameMarketing] = useState(false); // Đợt 3 NĐ13 ô B
+  const [gamePolicyVersion, setGamePolicyVersion] = useState(null);
   const [gameZaloBusy, setGameZaloBusy] = useState(false);
-  const [gameB3, setGameB3] = useState(false);
   const [phase, setPhase] = useState('idle'); // idle|starting|playing|submitting|result|aborted
   const [hud, setHud] = useState({ score: 0, misses: 0, timeLeft: 0, elapsed: 0 });
   const [result, setResult] = useState(null);
@@ -266,14 +275,12 @@ export default function HungTranChau() {
     try {
       // Vá NĐ13 (2026-11-12): gửi kèm cờ từ ô tick của trang game — server
       // kiểm chứng lại khi tạo tài khoản mới như luồng Tài khoản.
-      const json = await authWithZalo(gameAgree);
+      const json = await authWithZalo(gameAgree, gameMarketing, gamePolicyVersion);
       if (json.code === 'not_zalo') { alert('Chức năng này chỉ hoạt động trên Zalo Mini App thật.'); return; }
       if (!json.success) {
-        if (json.code === 'phone_permission_required') { setGameB3(true); return; }
         alert(json.message || 'Không đăng ký được bằng Zalo.');
         return;
       }
-      setGameB3(false);
       loadState();
     } catch { /* từ chối hộp thoại quyền Zalo → giữ nguyên trang */ }
     finally { setGameZaloBusy(false); }
@@ -408,41 +415,80 @@ export default function HungTranChau() {
   };
 
   // ---------- Chia sẻ thẻ kết quả (mục 9 — 3 tầng dự phòng, không chặn kết quả) ----------
+  // Thẻ PA1 "Bình Minh Pastel" (Đại Vương chốt 2026-11-14 theo mẫu
+  // demo-the-pa1-chot.png): nền gradient vàng pastel, logo GỐC ở giữa,
+  // số điểm là trung tâm, đĩa nắng sau ly. Mọi ảnh vẽ vào canvas đều là
+  // bản data-URL (luật taint — xem cardCupImg ở đầu file).
   const buildShareCard = (score, modeLabel, dateStr) => {
     const cv = document.createElement('canvas');
     cv.width = 600; cv.height = 760;
     const ctx = cv.getContext('2d');
-    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, 600, 760);
-    ctx.fillStyle = NAVY; ctx.fillRect(0, 0, 600, 120);
-    // Chi tiết K + mặt trời NGUYÊN BẢN ở header — đặt trong huy hiệu trắng
-    // bo góc để thân k navy nổi trên nền header navy
-    roundedRectPath(ctx, 22, 14, 92, 92, 18);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    if (kSunImg.complete && kSunImg.naturalWidth > 0) {
-      const ih = 84;
-      const iw = (ih * kSunImg.naturalWidth) / kSunImg.naturalHeight;
-      ctx.drawImage(kSunImg, 68 - iw / 2, 60 - ih / 2, iw, ih);
+    const grad = ctx.createLinearGradient(0, 0, 0, 760);
+    grad.addColorStop(0, '#FFF6DE');
+    grad.addColorStop(1, '#FFEFC4');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 600, 760);
+    // Logo gốc nguyên bản, đặt giữa (1000×200 → rộng 330, cao 66)
+    if (cardLogoImg.complete && cardLogoImg.naturalWidth > 0) {
+      const iw = 330;
+      const ih = (iw * cardLogoImg.naturalHeight) / cardLogoImg.naturalWidth;
+      ctx.drawImage(cardLogoImg, 300 - iw / 2, 34, iw, ih);
     }
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 34px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('daybreak', 126, 62);
-    ctx.font = '600 20px system-ui, sans-serif';
-    ctx.fillText('Tea & Coffee', 128, 94);
-    ctx.fillStyle = NAVY;
     ctx.textAlign = 'center';
-    ctx.font = '800 40px system-ui, sans-serif';
-    ctx.fillText('Hứng Trân Châu', 300, 200);
-    ctx.font = '800 110px system-ui, sans-serif';
+    ctx.fillStyle = NAVY;
+    // Dòng dài: co cỡ chữ tới khi vừa bề ngang thẻ (font máy khác nhau
+    // cho bề rộng khác nhau — tránh bị cắt mép như bản render thử).
+    let tagSize = 21;
+    ctx.font = `700 ${tagSize}px system-ui, sans-serif`;
+    while (ctx.measureText('Chơi Mini Game Hứng Trân Châu tại Mini App Daybreak').width > 560 && tagSize > 15) {
+      tagSize -= 1;
+      ctx.font = `700 ${tagSize}px system-ui, sans-serif`;
+    }
+    ctx.fillText('Chơi Mini Game Hứng Trân Châu tại Mini App Daybreak', 300, 146);
+    ctx.fillStyle = '#F5A623';
+    ctx.font = '800 30px system-ui, sans-serif';
+    ctx.fillText('KẾT QUẢ CỦA TÔI', 300, 208);
+    ctx.fillStyle = NAVY;
+    ctx.font = '800 128px system-ui, sans-serif';
     ctx.fillText(fmt(score), 300, 330);
-    ctx.font = '600 24px system-ui, sans-serif';
+    ctx.fillStyle = '#F5A623';
+    ctx.font = '800 30px system-ui, sans-serif';
+    ctx.fillText('ĐIỂM', 300, 374);
+    // Chip chế độ (navy, chữ trắng, viết hoa) + ngày — cả cụm canh giữa
+    const chipLabel = modeLabel.toUpperCase();
+    ctx.font = '700 16px system-ui, sans-serif';
+    const chipW = Math.ceil(ctx.measureText(chipLabel).width) + 30;
+    ctx.font = '600 20px system-ui, sans-serif';
+    const dateText = `· ${dateStr}`;
+    const dateW = Math.ceil(ctx.measureText(dateText).width);
+    const groupX = Math.round((600 - chipW - 10 - dateW) / 2);
+    roundedRectPath(ctx, groupX, 392, chipW, 32, 16);
+    ctx.fillStyle = NAVY;
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(chipLabel, groupX + chipW / 2, 414);
     ctx.fillStyle = '#5B6478';
-    ctx.fillText(`điểm · ${modeLabel} · ${dateStr}`, 300, 380);
-    drawCup(ctx, 300, 430, 150);
-    ctx.fillStyle = '#8A93A6';
-    ctx.font = '500 21px system-ui, sans-serif';
-    ctx.fillText('Chơi Hứng Trân Châu tại Mini App Daybreak — mục Tài khoản', 300, 716);
+    ctx.font = '600 20px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(dateText, groupX + chipW + 10, 415);
+    ctx.textAlign = 'center';
+    // Đĩa nắng trắng ngà sau ly
+    ctx.beginPath();
+    ctx.arc(300, 578, 148, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFBEE';
+    ctx.fill();
+    drawCup(ctx, 300, 452, 172, cardCupImg);
+    // Cụm ngọc + lá trà ở góc đĩa đã bỏ hẳn theo phán Đại Vương 2026-11-14
+    // (ngài thấy hai chi tiết này trong thẻ hơi xấu) — thẻ chỉ còn ly trên đĩa.
+    ctx.fillStyle = NAVY;
+    let footSize = 20;
+    ctx.font = `600 ${footSize}px system-ui, sans-serif`;
+    while (ctx.measureText('Chơi Hứng Trân Châu tại Mini App Daybreak — mục Tài khoản').width > 556 && footSize > 15) {
+      footSize -= 1;
+      ctx.font = `600 ${footSize}px system-ui, sans-serif`;
+    }
+    ctx.fillText('Chơi Hứng Trân Châu tại Mini App Daybreak — mục Tài khoản', 300, 743);
     return cv.toDataURL('image/png');
   };
 
@@ -565,25 +611,17 @@ export default function HungTranChau() {
               <div style={{ fontSize: 15, color: NAVY, fontWeight: 700, lineHeight: 1.5 }}>
                 Kéo ly hứng trân châu 🧋 lá trà 🍃 hạt cà phê ☕<br />Tránh hạt cháy ✖ · Hụt {state.game?.max_misses || 3} vật tốt là thua
               </div>
-              {mode === 'reward' && !(getProfile()?.phone && getProfile()?.member_code) ? (
+              {mode === 'reward' && !getSession()?.token ? (
                 <div style={{ marginTop: 16, width: '100%', maxWidth: 340, background: '#fff', borderRadius: 12, padding: 14, textAlign: 'left' }}>
                   <div style={{ fontSize: 13.5, color: NAVY, fontWeight: 700, lineHeight: 1.5 }}>Chế độ có thưởng cần tài khoản thành viên để ghi điểm.</div>
                   <div style={{ marginTop: 10 }}>
-                    <ConsentCheck checked={gameAgree} onChange={setGameAgree} />
+                    <ConsentCheck checked={gameAgree} onChange={setGameAgree} marketingChecked={gameMarketing} onMarketingChange={setGameMarketing} onPolicyVersion={setGamePolicyVersion} />
                   </div>
-                  {!gameB3 ? (
-                    <>
+
                       <button className="zm-btn-primary" style={{ marginTop: 12, minHeight: 48, width: '100%', background: !gameAgree ? '#c3cadb' : undefined }} disabled={!gameAgree || gameZaloBusy} onClick={handleGameZaloRegister}>
-                        {gameZaloBusy ? 'Đang xử lý...' : 'Đăng ký bằng Zalo'}
+                        {gameZaloBusy ? 'Đang xử lý...' : 'Đăng ký thành viên'}
                       </button>
                       {!gameAgree && <div style={{ fontSize: 12.5, color: '#888', marginTop: 8, textAlign: 'center' }}>Tích ô đồng ý ở trên để bật nút đăng ký.</div>}
-                    </>
-                  ) : (
-                    <>
-                      <div style={{ fontSize: 13, color: '#9A3412', marginTop: 12, lineHeight: 1.5 }}>Cần số điện thoại đã xác thực từ Zalo để tạo tài khoản. Không có dữ liệu nào được tạo từ lần thử vừa rồi.</div>
-                      <button className="zm-btn-primary" style={{ marginTop: 12, minHeight: 48, width: '100%' }} disabled={gameZaloBusy} onClick={() => { setGameB3(false); handleGameZaloRegister(); }}>Thử lại</button>
-                    </>
-                  )}
                   <button onClick={() => setMode('casual')} style={{ display: 'block', margin: '12px auto 0', background: 'none', border: 0, color: NAVY, fontSize: 13, fontWeight: 700 }}>Chơi giải trí không cần tài khoản ›</button>
                 </div>
               ) : (

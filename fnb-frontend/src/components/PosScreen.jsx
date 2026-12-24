@@ -1197,7 +1197,7 @@ export default function PosScreen({ onBackToApp }) {
         >
           Đơn lưu
           {heldOrders.length > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center">
+            <span className="absolute -top-1.5 -right-1.5 bg-red-600 text-white text-[10px] font-bold w-5 h-5 rounded-[2px] flex items-center justify-center">
               {heldOrders.length}
             </span>
           )}
@@ -1213,7 +1213,7 @@ export default function PosScreen({ onBackToApp }) {
           <ChefHat size={14} />
           <span className="hidden sm:inline">KDS</span>
           {kdsCount > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] font-bold min-w-5 h-5 px-1 rounded-full flex items-center justify-center">
+            <span className="absolute -top-1.5 -right-1.5 bg-red-600 text-white text-[10px] font-bold min-w-5 h-5 px-1 rounded-[2px] flex items-center justify-center">
               {kdsCount > 99 ? '99+' : kdsCount}
             </span>
           )}
@@ -1224,10 +1224,10 @@ export default function PosScreen({ onBackToApp }) {
             <Unlock size={14} className="text-emerald-400" />
             <span className="text-xs text-emerald-300 font-medium">Ca: {shift.cashier_name}</span>
             <button onClick={() => setIsExpenseModal(true)} className="text-[11px] bg-white/10 px-2 py-1 rounded text-slate-200 hover:bg-white/20">+ Chi</button>
-            <button onClick={() => setIsCloseShiftModal(true)} className="text-[11px] bg-red-500/80 px-2 py-1 rounded text-white hover:bg-red-500">Chốt ca</button>
+            <button onClick={() => setIsCloseShiftModal(true)} className="text-[11px] bg-red-600 px-2 py-1 rounded text-white hover:bg-red-700">Chốt ca</button>
           </div>
         ) : shiftChecked ? (
-          <button onClick={() => setIsOpenShiftModal(true)} className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-semibold">
+          <button onClick={() => setIsOpenShiftModal(true)} className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-xs font-semibold">
             <Lock size={14} /> Mở ca
           </button>
         ) : (
@@ -1244,7 +1244,7 @@ export default function PosScreen({ onBackToApp }) {
           >
             <Bell size={18} />
             {notifs.length > 0 && (
-              <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold min-w-5 h-5 px-1 rounded-full flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold min-w-5 h-5 px-1 rounded-[2px] flex items-center justify-center">
                 {notifs.length > 99 ? '99+' : notifs.length}
               </span>
             )}
@@ -1331,7 +1331,7 @@ export default function PosScreen({ onBackToApp }) {
         </div>
 
         {/* Nút mở giỏ nổi trên mobile — UX 2026-10-26 (🔴) */}
-        <button onClick={() => setCartOpen(true)} className="md:hidden fixed bottom-4 right-4 z-30 flex items-center gap-2 px-4 min-h-[48px] rounded-full bg-[#F5A623] text-[#3a2a00] font-bold text-sm shadow-lg">
+        <button onClick={() => setCartOpen(true)} className="md:hidden fixed bottom-4 right-4 z-30 flex items-center gap-2 px-4 min-h-[48px] rounded-[2px] bg-[#F5A623] text-[#3a2a00] font-bold text-sm shadow-lg">
           🧺 Giỏ ({cart.reduce((a, i) => a + (Number(i.quantity) || 0), 0)}) · {totalAmount.toLocaleString('vi-VN')}đ
         </button>
 
@@ -1341,7 +1341,7 @@ export default function PosScreen({ onBackToApp }) {
           <button onClick={() => setCartOpen(false)} className="md:hidden absolute top-2 right-2 z-10 w-11 h-11 flex items-center justify-center rounded-lg bg-white/10 text-white text-lg" title="Đóng giỏ">×</button>
           <button
             onClick={() => { resetCartState(); cancelResuming(); }}
-            className="m-3 mb-0 py-2.5 bg-[#00b14f] hover:bg-[#00a346] text-white font-bold rounded-lg text-sm shadow"
+            className="m-3 mb-0 py-2.5 bg-[#00b14f] hover:bg-[#00a346] text-[#052e16] font-bold rounded-lg text-sm shadow"
           >
             + Tạo đơn mới
           </button>
@@ -1373,7 +1373,7 @@ export default function PosScreen({ onBackToApp }) {
                 <button
                   key={t.code}
                   onClick={() => setOrderType(t.code)}
-                  className={`py-1.5 text-xs font-bold rounded-md ${orderType === t.code ? 'bg-[#00b14f] text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                  className={`py-1.5 text-xs font-bold rounded-md ${orderType === t.code ? 'bg-[#00b14f] text-[#052e16]' : 'text-slate-400 hover:text-slate-200'}`}
                 >
                   {t.name}
                 </button>
@@ -1472,7 +1472,7 @@ export default function PosScreen({ onBackToApp }) {
                       className="w-full text-xs p-1.5 rounded bg-white/5 border border-white/10 placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
                     <input value={quickAdd.phone} onChange={(e) => setQuickAdd({ ...quickAdd, phone: e.target.value })} placeholder="SĐT *"
                       className="w-full text-xs p-1.5 rounded bg-white/5 border border-white/10 placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
-                    <button onClick={quickAddCustomer} className="w-full py-1.5 bg-[#00b14f] rounded text-xs font-bold hover:bg-emerald-600">Thêm & chọn</button>
+                    <button onClick={quickAddCustomer} className="w-full py-1.5 bg-[#00b14f] rounded text-xs font-bold text-[#052e16] hover:bg-[#00a346]">Thêm & chọn</button>
                   </div>
                 )}
               </div>
@@ -1528,7 +1528,7 @@ export default function PosScreen({ onBackToApp }) {
                   placeholder="Nhập mã voucher khách đưa..."
                   className="flex-1 text-xs p-1.5 rounded bg-white/5 border border-white/10 text-slate-100 focus:outline-none focus:border-emerald-400 font-mono" />
                 <button onClick={applyVoucher} disabled={voucherApplying || !voucherInput.trim()}
-                  className="px-2.5 py-1.5 rounded bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50">
+                  className="px-2.5 py-1.5 rounded bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50">
                   {voucherApplying ? '...' : 'Áp dụng'}
                 </button>
               </div>
@@ -1542,7 +1542,7 @@ export default function PosScreen({ onBackToApp }) {
               <div className="flex bg-white/10 p-0.5 rounded-lg shrink-0">
                 {[['none', 'Không'], ['percent', '%'], ['amount', 'đ']].map(([k, label]) => (
                   <button key={k} onClick={() => { setDiscountType(k); setDiscountValue(''); }}
-                    className={`px-2 py-1 text-[11px] font-bold rounded-md ${discountType === k ? 'bg-[#00b14f] text-white' : 'text-slate-400'}`}>{label}</button>
+                    className={`px-2 py-1 text-[11px] font-bold rounded-md ${discountType === k ? 'bg-[#00b14f] text-[#052e16]' : 'text-slate-400'}`}>{label}</button>
                 ))}
               </div>
               {discountType !== 'none' && (
@@ -1579,7 +1579,7 @@ export default function PosScreen({ onBackToApp }) {
             <div className="grid grid-cols-2 gap-2 pt-1">
               {(payMethods.length ? payMethods : [{ type: 'cash', name: 'Tiền mặt' }, { type: 'transfer', name: 'Chuyển khoản' }]).map((m) => (
                 <button key={m.type} onClick={() => setPaymentMethod(m.type)}
-                  className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border ${paymentMethod === m.type ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white/5 text-slate-300 border-white/10'}`}>
+                  className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border ${paymentMethod === m.type ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-white/5 text-slate-300 border-white/10'}`}>
                   {m.type === 'cash' ? <DollarSign size={14} /> : <CreditCard size={14} />} {m.name}
                 </button>
               ))}
@@ -1612,11 +1612,11 @@ export default function PosScreen({ onBackToApp }) {
 
             <div className="grid grid-cols-2 gap-2 pt-1 pb-1">
               <button onClick={handleHoldOrder} disabled={cart.length === 0 || isProcessing}
-                className="py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-white font-bold rounded-lg text-sm">
+                className="py-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[#3A2A00] font-bold rounded-lg text-sm">
                 Lưu đơn
               </button>
               <button onClick={handleCheckout} disabled={cart.length === 0 || isProcessing}
-                className="py-3 bg-[#00b14f] hover:bg-[#00a346] disabled:opacity-40 text-white font-bold rounded-lg text-sm shadow">
+                className="py-3 bg-[#00b14f] hover:bg-[#00a346] disabled:opacity-40 text-[#052e16] font-bold rounded-lg text-sm shadow">
                 {isProcessing ? 'Đang xử lý...' : 'Thanh toán'}
               </button>
             </div>
@@ -1655,7 +1655,7 @@ export default function PosScreen({ onBackToApp }) {
             {cashier && <p className="text-slate-400 text-[12px] text-center mt-2">Đang: <b className="text-slate-200">{cashier.full_name}</b></p>}
             <div className="flex gap-2 mt-4">
               {cashier && <button onClick={() => { clearCashier(); setPinOpen(false); }} className="flex-1 py-2 rounded-lg border border-white/15 text-slate-300 text-sm">Xóa</button>}
-              <button onClick={verifyPin} className="flex-1 py-2 rounded-lg bg-emerald-500 text-white text-sm font-bold">Xác nhận</button>
+              <button onClick={verifyPin} className="flex-1 py-2 rounded-lg bg-emerald-500 text-[#052e16] text-sm font-bold">Xác nhận</button>
             </div>
           </div>
         </div>
@@ -1701,7 +1701,7 @@ export default function PosScreen({ onBackToApp }) {
             </div>
             {Object.values(heldChecked).filter(Boolean).length >= 2 && (
               <div className="p-3 border-t border-white/10">
-                <button onClick={handleMergeHeld} className="w-full py-2.5 bg-violet-600 hover:bg-violet-500 text-white font-bold rounded-xl text-sm">
+                <button onClick={handleMergeHeld} className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-sm">
                   Gộp {Object.values(heldChecked).filter(Boolean).length} đơn lưu
                 </button>
               </div>
@@ -1824,7 +1824,7 @@ export default function PosScreen({ onBackToApp }) {
                             key={k}
                             onClick={() => { setItemDiscType(itemDiscType === k ? 'none' : k); setItemDiscValue(''); }}
                             className={`w-12 h-11 flex items-center justify-center text-lg font-bold ${
-                              itemDiscType === k ? 'bg-sky-500 text-white' : 'bg-white text-slate-300 hover:text-slate-500'
+                              itemDiscType === k ? 'bg-sky-500 text-[#082f49]' : 'bg-white text-slate-300 hover:text-slate-500'
                             }`}
                             title={k === 'percent' ? 'Giảm theo %' : 'Giảm số tiền'}
                           >
@@ -1916,7 +1916,7 @@ export default function PosScreen({ onBackToApp }) {
               </div>
               <button
                 onClick={confirmAddToCart}
-                className="w-full py-4 bg-sky-500 hover:bg-sky-600 text-white font-bold text-lg tracking-wide"
+                className="w-full py-4 bg-sky-500 hover:bg-sky-400 text-[#082f49] font-bold text-lg tracking-wide"
               >
                 XÁC NHẬN • {modalLineNet.toLocaleString('vi-VN')} đ
               </button>
@@ -1942,7 +1942,7 @@ export default function PosScreen({ onBackToApp }) {
             </div>
             <div className="flex gap-2 pt-2">
               <button onClick={() => setIsOpenShiftModal(false)} className="flex-1 py-2 text-slate-400 text-sm">Hủy</button>
-              <button onClick={handleOpenShift} className="flex-1 py-2 bg-[#00b14f] text-white rounded-lg text-sm font-bold">Xác nhận Mở Ca</button>
+              <button onClick={handleOpenShift} className="flex-1 py-2 bg-[#00b14f] text-[#052e16] rounded-lg text-sm font-bold">Xác nhận Mở Ca</button>
             </div>
           </div>
         </div>
@@ -2004,7 +2004,7 @@ export default function PosScreen({ onBackToApp }) {
             <p className="text-xs text-slate-400">Đã gửi dữ liệu sang màn hình KDS cho Barista</p>
             {/* Gói 11: QR tích điểm cho khách */}
             <button onClick={openQrClaim} disabled={qrLoading}
-              className="w-full py-2.5 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5">
+              className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5">
               <QrCode size={14} /> {qrLoading ? 'Đang tạo QR...' : 'QR tích điểm cho khách'}
             </button>
             <div className="flex gap-2 pt-1">
@@ -2013,10 +2013,10 @@ export default function PosScreen({ onBackToApp }) {
                 <Printer size={14} /> In Bill
               </button>
               <button onClick={() => { printLabels(lastOrderCompleted); setLastOrderCompleted(null); }}
-                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1">
+                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-[#241a00] rounded-lg text-xs font-semibold flex items-center justify-center gap-1">
                 <Printer size={14} /> In Tem
               </button>
-              <button onClick={() => setLastOrderCompleted(null)} className="flex-1 py-2 bg-[#00b14f] text-white rounded-lg text-xs font-semibold">
+              <button onClick={() => setLastOrderCompleted(null)} className="flex-1 py-2 bg-[#00b14f] text-[#052e16] rounded-lg text-xs font-semibold">
                 Tiếp tục
               </button>
             </div>
@@ -2052,7 +2052,7 @@ export default function PosScreen({ onBackToApp }) {
       {/* Spec P4-A1: cảnh báo BTP thiếu + nút tạo phiếu chế biến ngay */}
       {btpShortage && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => setBtpShortage(null)}>
-          <div style={{ background: '#fff', borderRadius: 12, padding: 20, maxWidth: 420, width: '100%' }} onClick={(e) => e.stopPropagation()}>
+          <div style={{ background: '#fff', borderRadius: 2, padding: 20, maxWidth: 420, width: '100%' }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ fontWeight: 800, fontSize: 16, color: '#b45309', marginBottom: 8 }}>⚠ Bán thành phẩm sắp hết</h3>
             <p style={{ fontSize: 14, color: '#444', lineHeight: 1.6 }}>
               <b>{btpShortage.material_name}</b> không đủ cho đơn này
@@ -2060,11 +2060,11 @@ export default function PosScreen({ onBackToApp }) {
             </p>
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => { const m = btpShortage; setBtpShortage(null); window.open('/che-bien?material_id=' + m.material_id, '_blank'); }}
-                style={{ flex: 1, background: '#24305E', color: '#fff', border: 'none', borderRadius: 8, padding: '12px', fontWeight: 700, fontSize: 14 }}>
+                style={{ flex: 1, background: '#24305E', color: '#fff', border: 'none', borderRadius: 2, padding: '12px', fontWeight: 700, fontSize: 14 }}>
                 🧪 Tạo phiếu chế biến ngay
               </button>
               <button onClick={() => setBtpShortage(null)}
-                style={{ background: '#eee', border: 'none', borderRadius: 8, padding: '12px 16px', fontWeight: 600 }}>
+                style={{ background: '#eee', border: 'none', borderRadius: 2, padding: '12px 16px', fontWeight: 600 }}>
                 Đóng
               </button>
             </div>

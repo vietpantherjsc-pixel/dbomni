@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Html5Qrcode } from 'html5-qrcode';
-import { api, getProfile } from '../api';
+import { api, getSession } from '../api';
 import { TabBar } from './Home';
 import ZmIcon from '../components/ZmIcon';
 import TierIcon from '../components/TierIcon'; // Bộ icon hạng V2 (2026-11-14)
@@ -43,16 +43,15 @@ export default function ScanClaim() {
       return;
     }
     if (!payload.code || !payload.token) { setError('Mã QR không hợp lệ.'); return; }
-    const profile = getProfile();
-    if (!profile?.member_code || !profile?.phone) {
-      setError('Hãy đăng nhập Tài khoản (SĐT + Mã TV) trước khi quét.');
+    // Đợt 3 (2026-12-12): xác thực bằng phiên token (Zalo/mật khẩu),
+    // không còn cặp SĐT + mã TV.
+    if (!getSession()?.token) {
+      setError('Hãy đăng nhập Tài khoản bằng Zalo hoặc mật khẩu trước khi quét.');
       return;
     }
     try {
       const res = await api.claimOrder(payload.code, {
         claim_token: payload.token,
-        member_code: profile.member_code,
-        phone: profile.phone,
       });
       setDone(res.member);
     } catch (e) { setError(e.message); }

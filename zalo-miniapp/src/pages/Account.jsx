@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, API, fmt, imgUrl, getProfile, setProfile, profileIdentity, authWithZalo, getSession, setSession, clearSession, getZaloTokens } from '../api';
+import { api, API, fmt, imgUrl, getProfile, setProfile, profileIdentity, authWithZalo, getSession, setSession, clearSession, getZaloTokens, linkAccountWithZalo, autoLoginWithZalo } from '../api';
 import { validPhone } from '../utils/checkoutFields.jsx';
 import { fmtDate } from '../utils/format';
 import { TabBar } from './Home';
 import { storage } from '../utils/storage'; // Spec P4-P5: qua module storage (zmp-sdk)
 import ConsentCheck from '../components/ConsentCheck'; // Spec đăng ký Zalo B: ô đồng ý dùng chung
+import PrivacyCenter, { ConsentConfirmCard } from '../components/PrivacyCenter'; // Đợt 3 NĐ13: quyền riêng tư + xác nhận lần đầu
 import ZmIcon from '../components/ZmIcon';
 import TierIcon from '../components/TierIcon'; // Bộ icon hạng V2 (2026-11-14): gắn vào các bề mặt hiển thị hạng
 import pearlCluster from '../assets/game-pearl-cluster.png'; // Decor thẻ Minigame phương án C: cụm trân châu GỐC của game (không vẽ lại)
@@ -82,14 +83,14 @@ function PermissionManager() {
   // Hành vi lối vào này giữ nguyên: liên kết + thông báo, từ chối quyền → im lặng.
   const requestZalo = async () => {
     try {
-      const json = await authWithZalo();
+      const json = await linkAccountWithZalo(); // 6.5: liên kết sau đăng nhập
       if (json.code === 'not_zalo') {
         alert('Chức năng này chỉ hoạt động trên Zalo Mini App thật.\nHiện tại hãy đăng nhập bằng SĐT + mật khẩu ở trên.');
         return;
       }
       if (json.success) {
         setPerms((p) => ({ ...p, zalo: 'granted' }));
-        alert('Đã liên kết tài khoản Zalo: ' + json.data.name + '.\nSĐT ' + (json.data.phone || 'chưa có') + ' sẽ tự điền khi đặt hàng.');
+        alert('Đã liên kết tài khoản thành công.\nSĐT ' + (json.data.phone || '') + ' sẽ tự điền khi đặt hàng.');
       } else {
         alert(json.message || 'Không liên kết được tài khoản Zalo.');
       }
@@ -100,7 +101,7 @@ function PermissionManager() {
   };
 
   const items = [
-    { key: 'zalo', icon: 'user', name: 'Thông tin Zalo', desc: 'Tên và số điện thoại để tự điền khi đặt hàng', action: requestZalo },
+    { key: 'zalo', icon: 'user', name: 'Liên kết tài khoản', desc: 'Liên kết số điện thoại Zalo để tự điền khi đặt hàng', action: requestZalo },
     { key: 'location', icon: 'mapPin', name: 'Vị trí', desc: 'Để tính phí ship chính xác theo khoảng cách', action: requestLocation },
     { key: 'camera', icon: 'camera', name: 'Camera', desc: 'Để quét QR tích điểm tại quầy', action: requestCamera },
   ];
@@ -147,6 +148,60 @@ const IcoTarget = () => (<svg width="18" height="18" viewBox="0 0 24 24" {...ICO
 const IcoGift = () => (<svg width="18" height="18" viewBox="0 0 24 24" {...ICON_STROKE}><rect x="3" y="8" width="18" height="4" /><path d="M12 8v13M5 12v9h14v-9M12 8s-4 0-4-2.5S12 3 12 5.5C12 3 16 3 16 5.5S12 8 12 8z" /></svg>);
 const IcoStar = () => (<svg width="18" height="18" viewBox="0 0 24 24" {...ICON_STROKE}><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z" /></svg>);
 const IcoReceipt = () => (<svg width="18" height="18" viewBox="0 0 24 24" {...ICON_STROKE}><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" /><path d="M8 8h8M8 12h8" /></svg>);
+
+// Họa tiết card thành viên (Đại Vương chốt 2026-12-16): phong cảnh khắc chìm
+// chỉ vàng ở nửa phải card — mặt trời + vòng nắng + đồi trà đồng mức + chim
+// nhỏ, nét dày vừa, độ rõ thấp chìm vào nền navy, mờ dần về phía chữ.
+// Mặt trời leo dần theo hạng: Ban Mai chưa có mặt trời (vệt sáng chân trời +
+// sương) · Nắng Mai nhú thấp · Bình Minh lên một đoạn · Rạng Đông cao + rõ
+// nhất. Cấm blur, cấm mảng phẳng — chỉ nét stroke.
+function TierCardMotif({ tierName }) {
+  const level = { 'Nắng Mai': 1, 'Bình Minh': 2, 'Rạng Đông': 3 }[tierName] || 0;
+  const sunY = [null, 104, 74, 42][level];
+  const opacity = [0.16, 0.2, 0.24, 0.28][level];
+  const gold = '#F5A623';
+  const line = { fill: 'none', stroke: gold, strokeWidth: 2.4, strokeLinecap: 'round' };
+  return (
+    <svg aria-hidden="true" viewBox="0 0 220 160" preserveAspectRatio="xMaxYMid slice"
+      style={{ position: 'absolute', top: 0, right: 0, height: '100%', width: '62%', pointerEvents: 'none', opacity }}>
+      <defs>
+        <linearGradient id="tierMotifFade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.45" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#fff" stopOpacity="1" />
+        </linearGradient>
+        <mask id="tierMotifMask"><rect x="0" y="0" width="220" height="160" fill="url(#tierMotifFade)" /></mask>
+      </defs>
+      <g mask="url(#tierMotifMask)">
+        {sunY === null ? (
+          <>
+            {/* Ban Mai: vệt sáng chân trời + sương */}
+            <path d="M70 118 Q145 108 220 116" {...line} />
+            <path d="M92 106 Q150 98 214 104" {...line} strokeOpacity="0.7" />
+            <path d="M108 94 Q156 88 206 92" {...line} strokeOpacity="0.45" />
+            <path d="M60 132 Q120 124 186 130" {...line} strokeOpacity="0.5" />
+          </>
+        ) : (
+          <>
+            <circle cx="152" cy={sunY} r="17" {...line} />
+            <circle cx="152" cy={sunY} r="27" {...line} strokeOpacity="0.75" />
+            <circle cx="152" cy={sunY} r="38" {...line} strokeOpacity="0.5" />
+            <circle cx="152" cy={sunY} r="50" {...line} strokeOpacity="0.3" />
+          </>
+        )}
+        {/* Chim nhỏ */}
+        <path d="M96 44 q6 -6 12 0 q6 -6 12 0" {...line} strokeWidth="2.2" />
+        <path d="M126 30 q5 -5 10 0 q5 -5 10 0" {...line} strokeWidth="2.2" strokeOpacity="0.8" />
+        <path d="M78 62 q4.5 -4.5 9 0 q4.5 -4.5 9 0" {...line} strokeWidth="2.2" strokeOpacity="0.65" />
+        {/* Đồi trà đồng mức */}
+        <path d="M-10 122 Q55 104 118 116 T230 110" {...line} />
+        <path d="M-10 134 Q60 117 124 128 T230 123" {...line} strokeOpacity="0.85" />
+        <path d="M-10 146 Q65 130 130 140 T230 136" {...line} strokeOpacity="0.7" />
+        <path d="M-10 158 Q70 143 136 152 T230 149" {...line} strokeOpacity="0.55" />
+      </g>
+    </svg>
+  );
+}
 
 function LoyaltyBlocks({ customer, onChanged, children }) {
   const L = customer.loyalty;
@@ -563,15 +618,17 @@ function PromoCarousel() {
 // lưu ở khóa zm_customer — lần render ĐẦU TIÊN của trang lấy từ cache này
 // nên đã là giao diện thành viên ngay, thay vì khởi null rồi chớp giao diện
 // khách chưa đăng nhập trong lúc chờ API mỗi lần quay lại trang (video máy
-// thật của Đại Vương). Cache chỉ được tin khi khớp định danh với hồ sơ
-// hiện tại (SĐT + mã TV); hồ sơ trống (đã đăng xuất) → null như cũ. Dữ
-// liệu tươi vẫn về bằng loadMe ngay sau đó và ghi đè cache.
+// thật của Đại Vương). Đợt 3 (2026-12-12): cache chỉ được tin khi máy
+// còn TOKEN PHIÊN và khớp định danh với hồ sơ hiện tại — hồ sơ cặp cũ
+// không kèm token là chưa đăng nhập, không chớp giao diện thành viên.
+// Dữ liệu tươi vẫn về bằng loadMe ngay sau đó và ghi đè cache.
 function cachedCustomer() {
   try {
+    if (!getSession()?.token) return null;
     const p = getProfile();
-    if (!p?.phone || !p?.member_code) return null;
+    if (!p?.member_code) return null; // vá 22/12: khách định danh Zalo ID có thể chưa liên kết SĐT
     const c = storage.getJSON('zm_customer', null);
-    if (c && c.phone === p.phone && c.member_code === p.member_code) return c;
+    if (c && c.member_code === p.member_code) return c;
   } catch {}
   return null;
 }
@@ -599,99 +656,27 @@ export default function Account() {
   // Spec mật khẩu §7.3: email tự nguyện trong mục bảo mật.
   const [email, setEmail] = useState('');
   const [emailMsg, setEmailMsg] = useState('');
-  // Gói 55 p10: cover trang Tài khoản — user tự custom, lưu qua module storage theo SĐT
-  const [accountCover, setAccountCover] = useState(() => {
-    return storage.get('zm_account_cover') || '';
-  });
-  // Vá cover (phán Đại Vương 2026-11-09 ~21:12): lỗi của RIÊNG luồng cover
-  // hiện thành dòng chữ ngay trên banner qua state này, thay alert() gốc —
-  // khách thấy ngay trong trang, không phụ thuộc hộp thoại của webview
-  // (webview có thể nuốt alert gốc khiến khách tưởng app không phản hồi).
-  const [coverError, setCoverError] = useState('');
-  // Vá cover B (2026-11-09): state trên đọc cache đúng 1 lần lúc mount —
-  // cold start qua QR mà hydrate về trễ hơn mốc đua 2s ở main.jsx là đọc
-  // trượt cache rỗng, mất hiển thị cả phiên dù dữ liệu còn. Đọc lại 1 lần
-  // khi hydrate xong; chỉ lấp khi state đang trống (không đè ảnh người
-  // dùng vừa đổi trong phiên).
-  useEffect(() => {
-    let alive = true;
-    storage.ready().then(() => {
-      if (!alive) return;
-      const v = storage.get('zm_account_cover');
-      if (v) setAccountCover((prev) => prev || v);
-    });
-    return () => { alive = false; };
-  }, []);
   // Gói Mini App 2026-10-30: mục Quét QR tích điểm chỉ hiện khi Admin bật công
   // tắc miniapp_qr_claim_entry (mặc định ẨN) — cờ đọc qua /shop-info công khai.
   const [qrClaimEntry, setQrClaimEntry] = useState(false);
-  // Luật bìa mặc định (Đại Vương 2026-11-13): khách chưa có bìa riêng thì
-  // banner hiện bìa trang chủ của quán — đọc trường cover_url từ CÙNG đáp
-  // shop-info đã gọi cho cờ claim ở dưới (không thêm lượt gọi mới, không
-  // hardcode đường dẫn). Ảnh quán tải lỗi → shopCoverBad → rơi về gradient.
+  // Spec bìa-theo-hạng (2026-12-02, thay luật bìa 2026-11-13 ở bề mặt này):
+  // banner Tài khoản = ảnh theo HẠNG hiện tại của khách (Admin cấu hình).
+  // Chuỗi dự phòng khóa: ảnh hạng hiện tại (loyalty.tier_cover_url) → ảnh
+  // hạng mặc định Ban Mai (tiers[].is_default, khách chưa đăng nhập lấy từ
+  // default_tier_cover_url của CÙNG đáp shop-info dưới đây) → bìa trang chủ
+  // quán (cover_url shop-info) → gradient navy. Tầng nào lỗi tải thì đánh
+  // dấu theo URL (coverBad) và rơi xuống tầng kế. Cơ chế khách tự tải bìa
+  // (khóa zm_account_cover) đã GỠ hẳn theo spec.
   const [shopCover, setShopCover] = useState('');
-  const [shopCoverBad, setShopCoverBad] = useState(false);
+  const [defaultTierCover, setDefaultTierCover] = useState('');
+  const [coverBad, setCoverBad] = useState({});
   useEffect(() => {
     api.shopInfo().then((d) => {
       setQrClaimEntry(!!d?.qr_claim_entry);
       setShopCover(d?.cover_url || '');
+      setDefaultTierCover(d?.default_tier_cover_url || '');
     }).catch(() => {});
   }, []);
-  const coverInputRef = useRef(null);
-  // Gói nén cover (2026-10-30): nén ảnh ngay trên máy trước khi lưu local —
-  // thu nhỏ cạnh dài + mã hóa JPEG để data URL nhẹ đi nhiều lần, tránh
-  // phình/tràn bộ nhớ cục bộ. Ảnh vẫn CHỈ lưu trên máy này (không tải lên
-  // server). Ảnh đọc/nén không được → báo chọn ảnh khác, không lưu lặng lẽ.
-  // Vá cover C (2026-11-09): nén nhẹ hơn nữa — cạnh dài tối đa 900px +
-  // JPEG 0.72 — vì native storage của Zalo có thể từ chối chuỗi quá lớn.
-  const handleCoverChange = (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    setCoverError('');
-    // Cổng file gốc nới 2MB → 20MB (phán 2026-11-09): chặng nén phía sau
-    // (900px · JPEG 0.72) đã gánh dung lượng — cổng cũ chặn oan ảnh chụp
-    // điện thoại đời mới 3–8MB vốn nén xuống chỉ còn ~100–300KB. 20MB là
-    // mức an toàn bộ nhớ cho FileReader/canvas trên máy yếu.
-    if (f.size > 20 * 1024 * 1024) { setCoverError('Ảnh tối đa 20MB. Vui lòng chọn ảnh nhẹ hơn.'); return; }
-    const reader = new FileReader();
-    reader.onerror = () => setCoverError('Không đọc được ảnh này. Vui lòng chọn ảnh khác.');
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => setCoverError('Không đọc được ảnh này. Vui lòng chọn ảnh khác.');
-      img.onload = () => {
-        try {
-          const MAX = 900;
-          const scale = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
-          const w = Math.max(1, Math.round(img.naturalWidth * scale));
-          const h = Math.max(1, Math.round(img.naturalHeight * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          const url = canvas.toDataURL('image/jpeg', 0.72);
-          if (!url || !url.startsWith('data:image/jpeg')) throw new Error('compress failed');
-          setAccountCover(url);
-          // Vá cover C+D (2026-11-09): ghi CÓ xác nhận qua setTracked —
-          // persist thất bại (native storage từ chối vì dung lượng) thì
-          // báo rõ cho người dùng thay vì nuốt lỗi như trước; đồng thời
-          // ghi châm chẩn đoán {ok, size, at} vào khóa 'zm_cover_diag'
-          // + console để vòng kiểm máy thật phân định nguyên nhân.
-          storage.setTracked('zm_account_cover', url).then((ok) => {
-            try { console.info('[cover-diag] persist', ok ? 'OK' : 'FAIL', 'size=', url.length); } catch {}
-            storage.set('zm_cover_diag', JSON.stringify({ ok, size: url.length, at: Date.now() }));
-            if (!ok) {
-              setCoverError(`Không lưu được ảnh trên máy này (ảnh sau nén ${Math.round(url.length / 1024)} KB). Ảnh chỉ hiện trong lần mở này — thoát ra vào lại sẽ mất. Vui lòng chọn ảnh nhẹ hơn.`);
-            }
-          });
-        } catch (err) {
-          setCoverError('Không nén được ảnh này. Vui lòng chọn ảnh khác.');
-        }
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(f);
-  };
   const [customer, setCustomer] = useState(() => cachedCustomer()); // §JH vòng 2: hydrate đồng bộ từ cache — hết chớp guest khi quay lại trang
   // §JH vòng 2 (kết án TESTER): có phiên/hồ sơ đã lưu mà customer chưa về
   // (đời app chưa có cache zm_customer, hoặc cache chưa khớp) → giữ KHUNG
@@ -699,15 +684,23 @@ export default function Account() {
   // cho người có phiên. Chỉ khi boot kết luận phiên chết DỨT ĐIỂM (server
   // bác token/cặp) mới hạ cờ này để rơi về cây khách như cũ.
   const [sessionPending, setSessionPending] = useState(() => {
-    try { return !!(getSession()?.token || (getProfile()?.phone && getProfile()?.member_code)); } catch { return false; }
+    try { return !!getSession()?.token; } catch { return false; } // Đợt 3: dấu hiệu đăng nhập = token phiên, không còn cặp hồ sơ
   });
   // Spec P4-P5: checkbox đồng ý NĐ 13/2023 (riêng biệt, KHÔNG tick sẵn).
   // Spec đăng ký Zalo B §2.1: MỘT ô đồng ý duy nhất cho cả trang chưa đăng nhập
   // (nằm trong thẻ đăng ký mới, form mã dùng chung state này qua cổng lookup cũ).
   const [agreeND13, setAgreeND13] = useState(false);
+  // Đợt 3 NĐ13: ô B tiếp thị (không tích sẵn) + phiên bản chính sách khách thấy.
+  const [agreeMarketing, setAgreeMarketing] = useState(false);
+  const [policyVersion, setPolicyVersion] = useState(null);
+  // Màn xác nhận pos_verbal: nhắc tối đa 1 lần/phiên (sessionStorage), bỏ
+  // qua không chặn đặt món.
+  const [consentConfirmDismissed, setConsentConfirmDismissed] = useState(() => {
+    try { return sessionStorage.getItem('zm_consent_confirm_dismissed') === '1'; } catch { return false; }
+  });
   // Spec đăng ký Zalo B: trạng thái thẻ đăng ký / chào mừng / mã mới sau xoay IMP.
   const [zaloBusy, setZaloBusy] = useState(false);
-  const [zaloB3, setZaloB3] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
   const [welcome, setWelcome] = useState(null);
   const [rotatedNotice, setRotatedNotice] = useState('');
   // SPEC-02: số coupon còn hiệu lực để hiện badge trên nút "Ưu đãi của tôi"
@@ -724,8 +717,8 @@ export default function Account() {
   const [addrErr, setAddrErr] = useState('');
   const [addrConfirmId, setAddrConfirmId] = useState(null);
 
-  const loadAddrs = (cid, phone, memberCode) => {
-    api.addresses(cid, phone, memberCode).then((r) => setAddrBook(Array.isArray(r) ? r : [])).catch(() => {}); // Sổ phụ #31: req() đã bóc phong bì, r chính là MẢNG THUẦN từ backend — đọc r?.data là luôn rỗng
+  const loadAddrs = (cid) => {
+    api.addresses(cid).then((r) => setAddrBook(Array.isArray(r) ? r : [])).catch(() => {}); // Sổ phụ #31: req() đã bóc phong bì, r chính là MẢNG THUẦN từ backend — đọc r?.data là luôn rỗng
   };
 
   // Payload đặt mặc định GIỮ NGUYÊN như trước (street nguyên văn của bản
@@ -739,8 +732,8 @@ export default function Account() {
     setAddrErr('');
     setAddrConfirmId(null);
     try {
-      await api.updateAddress(a.id, { customer_id: customer.id, phone: customer.phone, member_code: customer.member_code, street: a.street, is_default: true });
-      loadAddrs(customer.id, customer.phone, customer.member_code);
+      await api.updateAddress(a.id, { customer_id: customer.id, street: a.street, is_default: true });
+      loadAddrs(customer.id);
     } catch (e) {
       setAddrErr(e.message || 'Không đặt được địa chỉ mặc định. Vui lòng thử lại.');
     } finally { setAddrBusy(''); }
@@ -751,9 +744,9 @@ export default function Account() {
     setAddrBusy(`delete-${a.id}`);
     setAddrErr('');
     try {
-      await api.deleteAddress(a.id, customer.id, customer.phone, customer.member_code);
+      await api.deleteAddress(a.id, customer.id);
       setAddrConfirmId(null);
-      loadAddrs(customer.id, customer.phone, customer.member_code);
+      loadAddrs(customer.id);
     } catch (e) {
       setAddrErr(e.message || 'Không xóa được địa chỉ. Vui lòng thử lại.');
     } finally { setAddrBusy(''); }
@@ -773,9 +766,9 @@ export default function Account() {
         storage.set('zm_customer', c); // §JH vòng 2: làm mới cache cho lần vào trang sau
         setProfile({ name: c.name, phone: c.phone, member_code: c.member_code, customer_id: c.id });
         setEmail(c.email || '');
-        loadAddrs(c.id, c.phone, c.member_code);
+        loadAddrs(c.id);
         // SPEC-02: nạp số coupon còn hiệu lực
-        api.myCoupons({ phone: c.phone, member_code: c.member_code }, 'active').then((list) => setCouponCount((list || []).length)).catch(() => {});
+        api.myCoupons({}, 'active').then((list) => setCouponCount((list || []).length)).catch(() => {});
       }
       return c;
     } catch (e) { if (report) report.error = e; if (!silent) alert(e.message); return null; }
@@ -800,8 +793,9 @@ export default function Account() {
     try {
       const r = await api.passwordLogin({ phone: phone.trim(), password });
       if (!r.success) {
-        if (r.code === 'account_locked') alert(r.message || 'Tài khoản đang bị khóa tạm thời.');
-        else alert('SĐT hoặc mật khẩu chưa đúng.');
+        // Đợt 4 mục A: server trả một câu gộp cho sai/khóa/không tồn tại
+        // (không còn mã account_locked) — hiện nguyên câu đó.
+        alert(r.message || 'SĐT hoặc mật khẩu chưa đúng.');
         return;
       }
       if (r.data?.session_token) setSession({ token: r.data.session_token, expires_at: r.data.session_expires_at || null });
@@ -831,7 +825,7 @@ export default function Account() {
         if (!pwCurrent) { setPwErrs(['Nhập mật khẩu hiện tại.']); return; }
         r = await api.passwordChange({ current_password: pwCurrent, new_password: pwNew, new_password_confirmation: pwConfirm });
       } else if (pwSheet === 'zalo-set') {
-        const tk = await getZaloTokens();
+        const tk = await getZaloTokens(true); // đặt mật khẩu qua Zalo: đúng ngữ cảnh cần SĐT
         if (!tk.ok) { alert('Chức năng này chỉ hoạt động trên Zalo Mini App thật.'); return; }
         r = await api.passwordZaloSet({ access_token: tk.accessToken, phone_token: tk.phoneToken, new_password: pwNew, new_password_confirmation: pwConfirm });
       } else if (pwSheet === 'counter-set') {
@@ -875,19 +869,15 @@ export default function Account() {
     try {
       // Vá NĐ13 (2026-11-12): gửi kèm cờ từ chính ô tick này — server kiểm
       // chứng lại khi tạo tài khoản mới (422 consent_required nếu thiếu).
-      const json = await authWithZalo(agreeND13);
+      const json = await authWithZalo(agreeND13, agreeMarketing, policyVersion);
       if (json.code === 'not_zalo') {
         alert('Chức năng này chỉ hoạt động trên Zalo Mini App thật.\nHiện tại hãy đăng nhập bằng SĐT + mật khẩu ở trên.');
         return;
       }
       if (!json.success) {
-        if (json.code === 'phone_permission_required') {
-          setZaloB3(true); return;
-        }
-        alert(json.message || 'Không đăng ký được bằng Zalo.');
+        alert(json.message || 'Chưa đăng ký được thành viên. Bạn thử lại nhé.');
         return;
       }
-      setZaloB3(false);
       const d = json.data;
       // Spec mật khẩu §3.4: /zalo/auth đã phát hành token phiên — nạp hồ
       // sơ theo token, không dùng cặp SĐT + mã để tra cứu nữa.
@@ -905,18 +895,32 @@ export default function Account() {
     } finally { setZaloBusy(false); }
   };
 
-  // Gói 49g + spec mật khẩu §3.3: tự động đăng nhập lại từ phiên đã lưu.
-  // Ưu tiên token phiên; thiết bị cũ còn giữ cặp SĐT + mã thì đổi sang
-  // token một lần qua code-login; cặp không còn hiệu lực (đã đặt mật khẩu
-  // hoặc mã IMP) thì về trạng thái chưa đăng nhập.
+  // "Liên kết tài khoản" (chính sách Zalo 6.5): chỉ sau đăng nhập thành
+  // công mới xin SĐT Zalo và gắn vào tài khoản hiện tại.
+  const handleLinkAccount = async () => {
+    setLinkBusy(true);
+    try {
+      const json = await linkAccountWithZalo();
+      if (json.code === 'not_zalo') { alert('Chức năng này chỉ hoạt động trên Zalo Mini App thật.'); return; }
+      if (!json.success) { alert(json.message || 'Chưa liên kết được tài khoản. Bạn thử lại nhé.'); return; }
+      await loadMe(true);
+      alert('Đã liên kết tài khoản thành công. Số điện thoại sẽ tự điền khi đặt hàng.');
+    } catch { alert('Chưa liên kết được tài khoản. Bạn thử lại nhé.'); }
+    finally { setLinkBusy(false); }
+  };
+
+  // Tự động đăng nhập lại từ phiên token đã lưu. Đợt 3 (2026-12-12):
+  // BỎ nhánh đổi cặp SĐT + mã TV lấy token — máy chỉ còn hồ sơ cặp cũ
+  // (không token) là chưa đăng nhập, rơi về màn đăng nhập Zalo/mật khẩu
+  // (giữ SĐT điền sẵn), không kẹt khung chờ.
   // Vá boot an toàn (2026-11-09, cùng đợt vá gốc storage): CHỈ xóa phiên
-  // khi server TRẢ LỜI và bác token dứt khoát — 401/403, hoặc 422 (token
-  // không resolve được thì /customer rơi vào nhánh bắt nhập SĐT + mã).
-  // Lỗi mạng/thoáng qua (fetch chết không status, hoặc 5xx) thì GIỮ
-  // token và thử lại: bản cũ xóa phiên sau BẤT KỲ lỗi loadMe nào, biến
-  // một lần mạng chớp lúc mở lạnh thành mất phiên vĩnh viễn. Lượt khôi
-  // phục cũng chạy lại sau storage.ready() — hydrate về muộn (race 2s ở
-  // main.jsx) thì lượt đầu có thể chưa thấy token trong cache.
+  // khi server TRẢ LỜI và bác token dứt khoát — 401/403/422, hoặc trả
+  // data=null (token không còn hiệu lực, gồm phiên code_exchange đã bị
+  // thu hồi lúc nạp Đợt 3). Lỗi mạng/thoáng qua (fetch chết không
+  // status, hoặc 5xx) thì GIỮ token và thử lại. Lượt khôi phục cũng
+  // chạy lại sau storage.ready() — hydrate về muộn thì lượt đầu có thể
+  // chưa thấy token trong cache, nên nhánh chưa đăng nhập chỉ kết luận
+  // SAU khi storage đã nạp xong.
   useEffect(() => {
     let cancelled = false;
     const state = { attempts: 0, done: false };
@@ -927,6 +931,14 @@ export default function Account() {
         if (!cancelled) setTimeout(() => { if (!cancelled) boot(); }, 700);
       });
     };
+    const settleGuest = () => {
+      state.done = true;
+      const p = getProfile();
+      if (p?.phone && !cancelled) setPhone(p.phone); // giữ SĐT điền sẵn form mật khẩu
+      storage.remove('zm_customer'); // dọn cache để không hiện lại thành viên cũ
+      setCustomer(null);
+      if (!cancelled) setSessionPending(false);
+    };
     const boot = async () => {
       if (state.done) return;
       if (getSession()?.token) {
@@ -934,34 +946,23 @@ export default function Account() {
         const c = await loadMe(true, report);
         if (c) { state.done = true; if (!cancelled) setPhone(c.phone); return; }
         const st = report.error?.status;
-        if (!(st === 401 || st === 403 || st === 422)) { retryLater(); return; }
-        clearSession(); // server bác dứt khoát — mới xóa
+        if (report.error && !(st === 401 || st === 403 || st === 422)) { retryLater(); return; }
+        clearSession(); // server bác dứt khoát (hoặc data=null) — mới xóa
+        settleGuest();
+        return;
       }
-      const p = getProfile();
-      if (p?.phone && p?.member_code) {
-        setPhone(p.phone);
-        try {
-          const r = await api.codeLogin({ phone: p.phone, member_code: p.member_code });
-          if (r.success && r.data?.session_token) {
-            setSession({ token: r.data.session_token, expires_at: r.data.session_expires_at || null });
-            await loadMe(true);
-            state.done = true;
-            return;
-          }
-          state.done = true;
-          setProfile(null); // server trả lời dứt khoát: cặp hết hiệu lực
-          storage.remove('zm_customer'); // §JH vòng 2: dọn cache để render sau không hiện lại thành viên đã bị bác
-          setCustomer(null);
-          if (!cancelled) setSessionPending(false); // §JH vòng 2: phiên chết dứt điểm → mới rơi về cây khách
-        } catch { retryLater(); } // lỗi mạng — giữ nguyên cặp, thử lại sau
-      } else {
-        state.done = true;
-        // §JH vòng 2: không thấy hồ sơ — chỉ hạ khung trung tính SAU khi
-        // storage đã nạp xong (lượt boot đầu lúc mở lạnh có thể đọc trượt
-        // cache rỗng); tới lúc đó mà customer đã về thì hạ cờ cũng vô hại
-        // vì cây khách chỉ dựng khi !customer.
-        storage.ready().then(() => { if (!cancelled) setSessionPending(false); });
-      }
+      // Chưa thấy token: chờ storage nạp xong rồi mới kết luận chưa đăng
+      // nhập (token có thể hydrate về muộn ở lượt boot đầu lúc mở lạnh).
+      storage.ready().then(async () => {
+        if (cancelled || state.done) return;
+        if (getSession()?.token) { boot(); return; }
+        // Vá 22/12/2026: khách cũ tự đăng nhập bằng access token, không
+        // nút đăng nhập Zalo; khách mới (consent_required) mới về cây khách.
+        const auto = await autoLoginWithZalo();
+        if (cancelled || state.done) return;
+        if (auto?.success && getSession()?.token) { boot(); return; }
+        settleGuest();
+      });
     };
     boot();
     storage.ready().then(() => { if (!cancelled && !state.done) boot(); });
@@ -981,34 +982,29 @@ export default function Account() {
     setEmail('');
     setWelcome(null);
     setRotatedNotice('');
-    setZaloB3(false);
-    setZaloDiag('');
   };
+
+  // Spec bìa-theo-hạng (2026-12-02): chuỗi dự phòng của banner Tài khoản —
+  // hạng hiện tại → hạng mặc định (Ban Mai) → bìa quán → gradient (nền div).
+  // Vá bìa hạng (2026-12-08): payload khách đăng nhập có thể trả đường
+  // dẫn bìa TƯƠNG ĐỐI (/covers/...) — các bề mặt ảnh khác đều qua imgUrl()
+  // để tuyệt đối hóa bằng host API, riêng chuỗi bìa này trước đây dùng
+  // thẳng nên webview Zalo phân giải theo gốc của app -> tải lỗi -> rơi
+  // về bìa quán. Nay mọi tầng bìa đều qua imgUrl() như các ảnh khác.
+  const tierCoverUrl = imgUrl(customer?.loyalty?.tier_cover_url || '');
+  const defaultCoverUrl = imgUrl((customer?.loyalty?.tiers || []).find((t) => t.is_default)?.cover_url || '') || imgUrl(defaultTierCover);
+  const bannerUrl = [tierCoverUrl, defaultCoverUrl, imgUrl(shopCover)]
+    .filter((u, i, a) => u && a.indexOf(u) === i)
+    .find((u) => !coverBad[u]) || '';
 
   return (
     <div className="zm-page">
-      {/* Gói 55 p10: cover trang Tài khoản — user tự custom. Ẩn header tiêu đề (tránh đè card). */}
+      {/* Spec bìa-theo-hạng (2026-12-02): banner Tài khoản = ảnh theo hạng
+          hiện tại (Admin cấu hình từng hạng), dự phòng theo chuỗi đã khóa.
+          Khung banner giữ nguyên (cao 150px, thẻ đầu đè cạnh dưới 30px). */}
       <div style={{ position: 'relative', height: 150, background: 'linear-gradient(135deg, var(--zm-primary), #3b4a7a)', overflow: 'hidden' }}>
-        {accountCover
-          ? <img src={accountCover} alt="cover" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          : (shopCover && !shopCoverBad) && (
-            <img src={shopCover} alt="cover" onError={() => setShopCoverBad(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          )}
-        <input ref={coverInputRef} type="file" accept="image/*" onChange={handleCoverChange} style={{ display: 'none' }} />
-        <button
-          onClick={() => coverInputRef.current?.click()}
-          title="Đổi cover"
-          style={{ position: 'absolute', top: 10, right: 10, width: 36, height: 36, borderRadius: '50%', background: 'rgba(0,0,0,.55)', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        </button>
-        {/* Dòng lỗi của luồng cover (phán 2026-11-09): hiện ngay góc trên-trái
-            banner, thay alert() gốc — vùng này trống (nút camera ở phải) và
-            không lọt xuống vùng card đè cạnh dưới banner. */}
-        {coverError && (
-          <div role="alert" style={{ position: 'absolute', top: 10, left: 10, maxWidth: 'calc(100% - 70px)', background: '#fff1f2', color: '#b91c1c', border: '1px solid #fecdd3', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, lineHeight: 1.45, boxShadow: '0 2px 8px rgba(0,0,0,.18)', zIndex: 3 }}>
-            {coverError}
-          </div>
+        {bannerUrl && (
+          <img key={bannerUrl} src={bannerUrl} alt="cover" onError={() => setCoverBad((m) => ({ ...m, [bannerUrl]: true }))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         )}
       </div>
       {!customer && sessionPending && (
@@ -1023,33 +1019,22 @@ export default function Account() {
       {!customer && !sessionPending && (
         <>
           {/* Spec đăng ký Zalo B §2: thẻ đăng ký mới, trên cùng */}
-          {!zaloB3 ? (
+          
             <div style={{ margin: '-30px 16px 12px', position: 'relative', zIndex: 2, background: '#fff', border: '1px solid #e3e8f2', borderRadius: 16, padding: 16, boxShadow: '0 4px 16px rgba(0,0,0,.15)' }}>
               {/* Bố cục gốc: card đầu tiên của trang ĐÈ lên cạnh dưới banner 30px — đồng nhất thẻ chào mừng/thẻ thành viên ở trạng thái đã đăng nhập */}
               <div style={{ fontSize: 16, fontWeight: 800, color: '#24305E' }}>Bạn mới tới Daybreak?</div>
-              <div style={{ fontSize: 13, color: '#555', marginTop: 4, lineHeight: 1.5 }}>Đăng ký thành viên bằng Zalo để tích điểm và nhận ưu đãi — không cần nhớ mã, không cần OTP.</div>
+              <div style={{ fontSize: 13, color: '#555', marginTop: 4, lineHeight: 1.5 }}>Đăng ký thành viên để tích điểm và nhận ưu đãi. Daybreak nhận diện bạn qua Zalo — không cần cấp số điện thoại lúc này, liên kết sau trong Tài khoản khi bạn muốn.</div>
               <div style={{ marginTop: 12 }}>
-                <ConsentCheck checked={agreeND13} onChange={setAgreeND13} />
+                <ConsentCheck checked={agreeND13} onChange={setAgreeND13} marketingChecked={agreeMarketing} onMarketingChange={setAgreeMarketing} onPolicyVersion={setPolicyVersion} />
               </div>
               <button className="zm-btn-primary" onClick={handleZaloRegister} disabled={!agreeND13 || zaloBusy}
                 style={{ marginTop: 12, minHeight: 48, background: !agreeND13 ? '#c3cadb' : '#0068FF' }}>
-                {zaloBusy ? 'Đang xử lý...' : 'Đăng ký / Đăng nhập bằng Zalo'}
+                {zaloBusy ? 'Đang xử lý...' : 'Đăng ký thành viên'}
               </button>
               {!agreeND13 && (
                 <div style={{ fontSize: 12.5, color: '#888', marginTop: 8 }}>Tích ô đồng ý ở trên để bật nút đăng ký.</div>
               )}
             </div>
-          ) : (
-            /* Spec đăng ký Zalo B §2.2 (B3): từ chối quyền SĐT → không tạo tài khoản */
-            <div style={{ margin: '-30px 16px 12px', position: 'relative', zIndex: 2, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 16, padding: 16, boxShadow: '0 4px 16px rgba(0,0,0,.15)' }}>
-              <div style={{ fontSize: 15, fontWeight: 800, color: '#9A3412' }}>Cần số điện thoại đã xác thực</div>
-              <div style={{ fontSize: 13, color: '#555', marginTop: 6, lineHeight: 1.5 }}>Daybreak cần số điện thoại đã xác thực từ Zalo để tạo tài khoản thành viên cho bạn. Không có dữ liệu nào được tạo từ lần thử vừa rồi.</div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <button className="zm-btn-primary" onClick={() => { setZaloB3(false); handleZaloRegister(); }} disabled={zaloBusy} style={{ flex: 1, minHeight: 44 }}>Thử lại</button>
-                <button className="zm-btn-outline" onClick={() => nav('/')} style={{ flex: 1, minHeight: 44 }}>Tiếp tục đặt món vãng lai</button>
-              </div>
-            </div>
-          )}
           <div style={{ textAlign: 'center', fontSize: 12.5, color: '#888', margin: '0 16px 12px' }}>— đã có thẻ thành viên —</div>
           {/* Spec đăng nhập gọn (2026-11-13): form SĐT + mật khẩu (§5.4) nay
               nằm trong THẺ THU GỌN — mặc định đóng, chạm hàng tiêu đề mới xổ.
@@ -1170,7 +1155,20 @@ export default function Account() {
               Mã thành viên của bạn đã được cấp mới: <b>{rotatedNotice}</b> — hãy dùng mã này từ nay.
             </div>
           )}
-          <div style={{ background: 'linear-gradient(135deg, var(--zm-primary), color-mix(in srgb, var(--zm-primary) 70%, #000))', borderRadius: 16, padding: 20, color: '#fff', boxShadow: '0 4px 16px rgba(0,0,0,.15)' }}>
+          {customer.consent_confirm_pending && !consentConfirmDismissed && (
+            <div style={{ marginBottom: 12 }}>
+              <ConsentConfirmCard
+                onDone={() => loadMe(true)}
+                onSkip={() => {
+                  try { sessionStorage.setItem('zm_consent_confirm_dismissed', '1'); } catch {}
+                  setConsentConfirmDismissed(true);
+                }}
+              />
+            </div>
+          )}
+          <div style={{ position: 'relative', overflow: 'hidden', background: 'linear-gradient(135deg, var(--zm-primary), color-mix(in srgb, var(--zm-primary) 70%, #000))', borderRadius: 16, padding: 20, color: '#fff', boxShadow: '0 4px 16px rgba(0,0,0,.15)' }}>
+            <TierCardMotif tierName={customer.loyalty?.tier_name || customer.tier} />
+            <div style={{ position: 'relative', zIndex: 1 }}>
             <div style={{ fontSize: 13, opacity: .85 }}>Thẻ thành viên</div>
             <div style={{ fontSize: 20, fontWeight: 800, margin: '4px 0' }}>{customer.name}</div>
             <div style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1188,6 +1186,7 @@ export default function Account() {
               <div><div style={{ fontSize: 22, fontWeight: 800, color: '#F5A623' }}>{fmt(customer.loyalty?.points_expiring_soon ?? 0)}</div><div style={{ fontSize: 11, opacity: .85 }}>Điểm sắp hết hạn</div></div>
             </div>
             {/* Phương án A (2026-10-21): dòng quy đổi điểm chuyển xuống đầu Cửa hàng điểm — thẻ chỉ còn "tôi là ai, tôi có bao nhiêu điểm" */}
+            </div>
           </div>
 
           {/* Loyalty 2.0 + Phương án A: dải trạng thái → tiến trình → Cửa hàng điểm →
@@ -1281,9 +1280,29 @@ export default function Account() {
           ))}
           </Collapsible>
 
+          {/* Liên kết tài khoản (chính sách Zalo 6.5): hiện khi chưa gắn SĐT */}
+          {!customer.phone_linked && (
+            <div style={{ marginTop: 12, border: '1px solid #fed7aa', borderRadius: 12, background: '#fff7ed', padding: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 15, color: '#24305E' }}>Liên kết tài khoản</div>
+              <div style={{ fontSize: 13, color: '#555', marginTop: 4, lineHeight: 1.5 }}>
+                Liên kết số điện thoại Zalo với tài khoản thành viên để tự điền khi đặt hàng và giữ điểm, ưu đãi của bạn ở một nơi. Bước này là tùy chọn — bạn vẫn đặt món bình thường nếu chưa liên kết.
+              </div>
+              <button className="zm-btn-primary" onClick={handleLinkAccount} disabled={linkBusy}
+                style={{ marginTop: 12, minHeight: 48, width: '100%' }}>
+                {linkBusy ? 'Đang liên kết...' : 'Liên kết tài khoản'}
+              </button>
+            </div>
+          )}
+
           {/* Gói 55 p5: quản lý quyền — dạng thu gọn */}
           <Collapsible icon={<ZmIcon name="lock" size={20} />} title="Quản lý quyền">
             <PermissionManager />
+          </Collapsible>
+
+          {/* Đợt 3 NĐ13: Quyền riêng tư của tôi — trạng thái A/B, công tắc
+              tiếp thị, xem dữ liệu, yêu cầu bản sao/xóa. */}
+          <Collapsible icon={<ZmIcon name="shield" size={20} />} title="Quyền riêng tư của tôi">
+            <PrivacyCenter customer={customer} onChanged={() => loadMe(true)} />
           </Collapsible>
 
           {/* Spec đăng nhập SĐT + mật khẩu §5.1(a)/§7.3: mục bảo mật — trạng

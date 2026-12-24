@@ -47,6 +47,8 @@ class Order extends Model
         'pay_channel', 'pay_trans_id', 'pay_notified_at', 'pay_needs_review',
         // Gói Checkout SDK (migration 000108): mã đơn phía SDK + trạng thái SDK gần nhất
         'pay_sdk_order_id', 'pay_sdk_status',
+        // Vá khẩn Checkout SDK 21/12/2026: vết resultCode đã báo ngược Zalo
+        'pay_sdk_reported_code', 'pay_sdk_reported_at',
         'points_earned_at', // Spec dời mốc tích điểm (2026-11-13): dấu earn đã chạy tại điểm chốt
         'customer_notified_at', // Spec QR 2026-10-21: khách bấm "Tôi đã chuyển khoản"
         'payment_status',
@@ -97,6 +99,7 @@ class Order extends Model
         'shipping_discount' => 'decimal:2', // Gói 10c
         'distance_km' => 'decimal:2',
         'total_amount' => 'decimal:2',
+        'payment_method_history' => 'array', // Spec delta ca két (2026-12-08): vết đổi phương thức tại quầy
         'cancelled_at' => 'datetime',
         'completed_at' => 'datetime', // Gói 12a: mốc hoàn thành để giới hạn tra cứu Mini App 24h
         'ready_at' => 'datetime', // Gói 56: lúc bếp bấm sẵn sàng — tính thời gian pha chế
@@ -104,6 +107,8 @@ class Order extends Model
         'scheduled_at' => 'datetime',
         'stock_deducted' => 'boolean',
         'pay_notified_at' => 'datetime', // SPEC-01: mốc nhận notify từ Zalo
+        'pay_sdk_reported_code' => 'integer',
+        'pay_sdk_reported_at' => 'datetime',
         'customer_notified_at' => 'datetime', // Spec QR 2026-10-21
         'pay_needs_review' => 'boolean', // SPEC-01
         // Gói 60: giao hàng
@@ -136,7 +141,10 @@ class Order extends Model
     public function revenueAmount(): float
     {
         $total = (float) $this->total_amount;
-        if ($this->online_channel === 'zalo') {
+        if ($this->online_channel === 'zalo'
+            || ($this->online_channel === 'pos' && $this->order_type === 'delivery')) {
+            // POS hợp nhất 2026-11-25: đơn giao tại POS cũng có phí giao THU HỘ
+            // (dòng mặt hàng phí + snapshot shipping_fee) — trừ như đơn zalo.
             return max(0, $total - (float) $this->shipping_fee);
         }
         return $total;

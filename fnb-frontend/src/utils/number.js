@@ -43,7 +43,8 @@ export const fmtQty = (n) => fmt(n, 'quantity');
 // Nạp từ server (gọi lúc app khởi động, chung với loadTheme)
 export async function loadNumberSettings(api) {
   try {
-    const res = await api.get(API + '/settings');
+    // Đợt 1 khóa cổng quyền: đường tối thiểu trước, rơi về /settings đầy đủ.
+    const res = await api.get(API + '/settings/pos').catch(() => api.get(API + '/settings'));
     const d = res.data || {};
     const next = {
       price: d.decimals_price ?? DEFAULTS.price,

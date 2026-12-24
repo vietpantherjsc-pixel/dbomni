@@ -30,6 +30,8 @@ use App\Http\Controllers\Api\PaymentController; // SPEC-01: thanh toán Zalo
 use App\Http\Controllers\Api\ZaloAuthController; // Spec P4-P5: định danh user Zalo
 use App\Http\Controllers\Api\CustomerPasswordController; // Spec mật khẩu khách (2026-11-05)
 use App\Http\Controllers\Api\CustomerSessionController; // Spec mật khẩu khách §3.3/§7.3
+use App\Http\Controllers\Api\CustomerPrivacyController; // Đợt 3 mục B: quyền riêng tư phía khách (NĐ13)
+use App\Http\Controllers\Api\PrivacyAdminController; // Đợt 3 mục B: hàng đợi yêu cầu quyền riêng tư + dữ kiện quá hạn (Admin)
 use App\Http\Controllers\Api\CouponController; // SPEC-02: ví coupon
 use App\Http\Controllers\Api\ProductAliasController; // Gói 55
 use App\Http\Controllers\Api\UnitController; // Gói 52
@@ -57,6 +59,7 @@ use App\Http\Controllers\Api\AccountController; // Gói 57: quỹ/tài khoản
 use App\Http\Controllers\Api\PrepaidExpenseController; // Gói 57: chi phí trả trước
 use App\Http\Controllers\Api\DeliveryController; // Gói 60: giao hàng
 use App\Http\Controllers\Api\DeliveryWebhookController; // Gói 60: webhook giao hàng
+use App\Http\Controllers\Api\ZaloPrivacyWebhookController; // Webhook quyền riêng tư Zalo (rút đồng ý/xóa dữ liệu)
 use App\Http\Controllers\Api\PartnerController; // Gói 29: đối tác công nợ
 use App\Http\Controllers\Api\UploadController; // Gói 10f
 use App\Http\Controllers\Api\RoleController; // Gói 26: chức vụ & phân quyền
@@ -78,7 +81,8 @@ use App\Http\Controllers\Api\ViolationController; // Gói 40: lỗi 3 Chuyên
 use App\Http\Controllers\Api\InviteFriendsController; // "Mời bạn bè" (đổi tên từ AffiliateController Gói 46)
 use App\Http\Controllers\Api\ShiftLeaveController; // Gói 46: xin nghỉ theo ca
 use App\Http\Controllers\Api\ShiftSwapController; // Spec P4-B5: đổi ca thật giữa 2 NV
-use App\Http\Controllers\Api\StocktakeAdjustmentController; // Gói 55 p11ag: duyệt điều chỉnh kho từ chênh lệch kiểm kê
+use App\Http\Controllers\Api\StocktakeAdjustmentController;
+use App\Http\Controllers\Api\StockMovementController; // Gói 55 p11ag: duyệt điều chỉnh kho từ chênh lệch kiểm kê
 use App\Http\Controllers\Api\PurchaseOrderController; // Spec Phiếu đặt hàng NCC (2026-11-08)
 use App\Http\Controllers\Api\AdminAccountController; // Cây phân quyền §2.0A: tài khoản quản trị 2 tầng
 
@@ -95,6 +99,9 @@ Route::middleware(['auth:sanctum', 'employee.active', 'ability:employee'])->pref
     Route::get('/work-shifts', [ShiftRegistrationController::class, 'availableShifts']);
     Route::get('/shift-registrations/week', [ShiftRegistrationController::class, 'myWeek']);
     Route::post('/shift-registrations/week', [ShiftRegistrationController::class, 'submitWeek']);
+    // Lịch làm của tôi trên Hub (Đại Vương chốt demo 21/12/2026)
+    Route::get('/my-schedule', [ShiftRegistrationController::class, 'mySchedule']);
+    Route::delete('/shift-registrations/{id}', [ShiftRegistrationController::class, 'cancelRegistration'])->whereNumber('id');
     Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn']);
     Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut']);
     Route::get('/attendance/history', [AttendanceController::class, 'myHistory']);
@@ -113,7 +120,7 @@ Route::middleware(['auth:sanctum', 'employee.active', 'ability:employee'])->pref
     Route::get('/shift-swaps/colleagues', [ShiftSwapController::class, 'colleagues']);
     Route::get('/shift-swaps/pending-for-me', [ShiftSwapController::class, 'pendingForMe']);
     Route::get('/shift-swaps/my-requests', [ShiftSwapController::class, 'myRequests']);
-    Route::post('/shift-swaps/{id}/confirm', [ShiftSwapController::class, 'confirm']);
+    Route::post('/shift-swaps/{id}/confirm', [ShiftSwapController::class, 'confirm'])->whereNumber('id');
     // Audit 2026-10-23 A3-4/BM-11: cụm thao tác TẠI QUẦY (kho NV, thu/chi, hub)
     // bắt buộc kèm mã QR hub ?t= như thiết kế Gói 59 — frontend hub đã gắn sẵn.
     // → Gói phiên Hub 2026-11-05: cổng ?t= ĐÃ GỠ theo phán của Đại Vương.
@@ -207,7 +214,11 @@ Route::post('/employee/login', [EmployeeAuthController::class, 'login'])->middle
 
 // BẮT BUỘC ĐĂNG NHẬP MỚI ĐƯỢC GỌI CÁC API DƯỚI ĐÂY
 // Gói 1 (2026-10-04): Route hóa toàn bộ controllers (trước đây 6/9 controller chưa có route).
-Route::middleware('auth:sanctum')->group(function () {
+// Đợt 1 khóa cổng quyền (2026-12-11): cổng employee.active cho TOÀN nhóm
+// quản trị — nhân viên đã vô hiệu hóa còn token cũng bị chặn (actor User
+// đi qua nguyên vẹn). 64 route auth-only cũ đã gắn lá theo bảng ánh xạ,
+// trừ 6 route phiên/khung giữ auth-only có chủ đích.
+Route::middleware(['auth:sanctum', 'employee.active'])->group(function () {
 
     Route::get('/user', function (Request $request) {
         return $request->user();
@@ -229,24 +240,28 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/admin-accounts', [AdminAccountController::class, 'index']);
         Route::post('/admin-accounts', [AdminAccountController::class, 'store']);
         Route::delete('/admin-accounts/{id}', [AdminAccountController::class, 'destroy'])->whereNumber('id');
+        // Đợt 4 mục A: Chủ Sở Hữu mở khóa tay khóa mật khẩu lũy tiến.
+        Route::post('/admin-accounts/{id}/unlock-credentials', [AdminAccountController::class, 'unlockCredentials'])->whereNumber('id');
         Route::get('/account-audit-logs', [AdminAccountController::class, 'auditLogs']);
     });
 
     // Danh mục & mặt hàng — Gói SEC: ghi mặt hàng chỉ role có products.manage (đọc mở cho POS)
     // Gói 55 p11ae: danh mục ghi cũng cần products.manage (trước đây NV bất kỳ sửa được)
-    Route::get('/categories', [CategoryController::class, 'index']);
-    Route::get('/categories/{category}', [CategoryController::class, 'show']);
+    Route::get('/categories', [CategoryController::class, 'index'])->middleware('permission:products.categories.view');
+    Route::get('/categories/{category}', [CategoryController::class, 'show'])->middleware('permission:products.categories.view');
     Route::post('/categories', [CategoryController::class, 'store'])->middleware('permission:products.categories.create');
     Route::put('/categories/{category}', [CategoryController::class, 'update'])->middleware('permission:products.categories.edit');
     Route::patch('/categories/{category}', [CategoryController::class, 'update'])->middleware('permission:products.categories.edit');
     Route::delete('/categories/{category}', [CategoryController::class, 'destroy'])->middleware('permission:products.categories.delete');
-    Route::get('/products', [ProductController::class, 'index']);
-    Route::get('/products/{product}', [ProductController::class, 'show']);
+    Route::get('/products', [ProductController::class, 'index'])->middleware('permission:products.list.view');
+    Route::get('/products/{product}', [ProductController::class, 'show'])->middleware('permission:products.list.view');
     Route::post('/products', [ProductController::class, 'store'])->middleware('permission:products.list.create');
     Route::put('/products/{product}', [ProductController::class, 'update'])->middleware('permission:products.list.edit');
     Route::patch('/products/{product}', [ProductController::class, 'update'])->middleware('permission:products.list.edit');
     Route::delete('/products/{product}', [ProductController::class, 'destroy'])->middleware('permission:products.list.delete');
     Route::patch('/products/{product}/favorite', [ProductController::class, 'toggleFavorite'])->middleware('permission:products.list.edit'); // Gói 9 + Audit 23/10 B-10
+    // Gói thiết lập kênh bán — Mục 3 (2026-12-09): xem trước "Món sẽ hiện" theo form đang sửa
+    Route::post('/products/visibility-preview', [ProductController::class, 'visibilityPreview'])->middleware('permission:products.list.edit');
     // Gói 33: thao tác hàng loạt mặt hàng — CHỈ admin cấp cao nhất (role có "*")
     Route::middleware('permission:products.list.bulk')->group(function () {
         Route::post('/products/bulk-action', [ProductController::class, 'bulkAction']);
@@ -255,8 +270,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Gói 25: ẩn/hiện mặt hàng & thực đơn theo chi nhánh (mặc định hiện tất cả, chỉ lưu override ẩn)
     // Gói 55 p11ae: ghi cần products.manage
-    Route::get('/visibility/products', [BranchVisibilityController::class, 'productMatrix']);
-    Route::get('/visibility/menus', [BranchVisibilityController::class, 'menuMatrix']);
+    Route::get('/visibility/products', [BranchVisibilityController::class, 'productMatrix'])->middleware('permission:products.list.view');
+    Route::get('/visibility/menus', [BranchVisibilityController::class, 'menuMatrix'])->middleware('permission:products.menus.view');
     Route::middleware('permission:products.list.edit')->group(function () {
         Route::post('/visibility/products/toggle', [BranchVisibilityController::class, 'toggleProduct']);
         Route::post('/visibility/products/sync', [BranchVisibilityController::class, 'syncProducts']);
@@ -267,9 +282,9 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     // Thực đơn (POS / Zalo Mini App)
-    Route::get('/menu', [MenuController::class, 'index'])->middleware('throttle:online-read');
+    Route::get('/menu', [MenuController::class, 'index'])->middleware('throttle:online-read')->middleware('permission:products.menus.view');
     // Gói 7g: thực đơn hiển thị theo bảng menus (cột T) — POS dùng
-    Route::get('/display-menus', [DisplayMenuController::class, 'index'])->middleware('throttle:online-read');
+    Route::get('/display-menus', [DisplayMenuController::class, 'index'])->middleware('throttle:online-read')->middleware('permission:orders.list.view');
 
     // Chi nhánh (dropdown)
     Route::get('/branches', [BranchController::class, 'index'])->middleware('throttle:online-read');
@@ -309,14 +324,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/orders', [OrderController::class, 'store'])->middleware('permission:orders.create');
     // Gói 13: xóa GET /orders/history (endpoint chết, Gói 12a thay thế bằng rule 24h ở OnlineOrderController)
     Route::get('/orders/code/{code}', [OrderController::class, 'showByCode'])->middleware('permission:orders.list.view');
-    Route::patch('/orders/{id}/status', [OrderController::class, 'updateStatus'])->middleware('permission:orders.edit');
-    Route::post('/orders/{id}/cancel', [OrderController::class, 'cancel'])->middleware('permission:orders.edit');
+    Route::patch('/orders/{id}/status', [OrderController::class, 'updateStatus'])->middleware('permission:orders.edit')->whereNumber('id');
+    Route::post('/orders/{id}/cancel', [OrderController::class, 'cancel'])->middleware('permission:orders.edit')->whereNumber('id');
     // Gói 33: thao tác hàng loạt hóa đơn (hủy/xóa) — CHỈ admin cấp cao nhất (role có "*")
     Route::middleware('permission:orders.bulk')->post('/orders/bulk-action', [OrderController::class, 'bulkAction']);
-    Route::post('/orders/{id}/split', [OrderController::class, 'split'])->middleware('permission:orders.edit');   // Gói 3: tách đơn
+    Route::post('/orders/{id}/split', [OrderController::class, 'split'])->middleware('permission:orders.edit')->whereNumber('id');   // Gói 3: tách đơn
     Route::post('/orders/merge', [OrderController::class, 'merge'])->middleware('permission:orders.edit');       // Gói 3: gộp đơn
     Route::get('/orders/held', [OrderController::class, 'heldOrders'])->middleware('permission:orders.list.view');    // Gói 3b: danh sách đơn lưu
-    Route::post('/orders/{id}/finalize', [OrderController::class, 'finalize'])->middleware('permission:orders.edit'); // Gói 3b: thanh toán đơn lưu
+    Route::post('/orders/{id}/finalize', [OrderController::class, 'finalize'])->middleware('permission:orders.edit')->whereNumber('id'); // Gói 3b: thanh toán đơn lưu
     // Gói 23: import đơn hàng từ Excel (wizard 4 bước)
     Route::middleware('permission:orders.bulk')->group(function () {
         Route::post('/orders/import-excel', [OrderImportController::class, 'upload']);
@@ -329,7 +344,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('permission:settings.sapo.view')->group(function () {
         // Cầu nối Sapo — Phần A: nhật ký import
         Route::get('/sapo/import-runs', [SapoImportController::class, 'runs']);
-        Route::get('/sapo/import-runs/{id}', [SapoImportController::class, 'runDetail']);
+        Route::get('/sapo/import-runs/{id}', [SapoImportController::class, 'runDetail'])->whereNumber('id');
         // Cầu nối Sapo — Phần B: map tên món/tùy chọn + cấu hình (đọc)
         Route::get('/sapo/meta', [SapoAdminController::class, 'meta']);
         Route::get('/sapo/unmapped', [SapoAdminController::class, 'unmapped']);
@@ -351,14 +366,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/sapo/config', [SapoAdminController::class, 'updateConfig']);
         Route::post('/sapo/maps/{table}', [SapoAdminController::class, 'mapStore']);
         Route::delete('/sapo/maps/{table}/redundant', [SapoAdminController::class, 'mapPruneRedundant']);
-        Route::delete('/sapo/maps/{table}/{id}', [SapoAdminController::class, 'mapDestroy']);
+        Route::delete('/sapo/maps/{table}/{id}', [SapoAdminController::class, 'mapDestroy'])->whereNumber('id');
         // Cầu nối Sapo — Phần C: kiểm tra mail ngay (không chạm mật khẩu)
         Route::post('/sapo/mail/check-now', [SapoMailController::class, 'checkNow']);
         // Cầu nối Sapo — Phần D: xử lý hàng đợi nghi ngờ
-        Route::post('/sapo/suspects/{id}/rerun', [SapoImportController::class, 'suspectRerun']);
-        Route::post('/sapo/suspects/{id}/force-create', [SapoImportController::class, 'suspectForceCreate']);
-        Route::post('/sapo/suspects/{id}/discard', [SapoImportController::class, 'suspectDiscard']);
-        Route::post('/sapo/suspects/{id}/resolve', [SapoImportController::class, 'suspectResolve']); // Gói 4 (2026-10-28): đánh dấu đã xử lý tay
+        Route::post('/sapo/suspects/{id}/rerun', [SapoImportController::class, 'suspectRerun'])->whereNumber('id');
+        Route::post('/sapo/suspects/{id}/force-create', [SapoImportController::class, 'suspectForceCreate'])->whereNumber('id');
+        Route::post('/sapo/suspects/{id}/discard', [SapoImportController::class, 'suspectDiscard'])->whereNumber('id');
+        Route::post('/sapo/suspects/{id}/resolve', [SapoImportController::class, 'suspectResolve'])->whereNumber('id'); // Gói 4 (2026-10-28): đánh dấu đã xử lý tay
     });
     // Cầu nối Sapo — Phần C: cấu hình hộp thư IMAP (tầng bí mật, chỉ Owner).
     Route::get('/sapo/mail/config', [SapoMailController::class, 'config'])->middleware('permission:settings.secrets.view');
@@ -367,36 +382,40 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/orders/{order}/delivery/retry', [DeliveryController::class, 'retry'])->middleware('permission:orders.edit');
     // Spec KDS book ship (2026-11-06): thao tác đặt ship tại KDS — báo phí theo
     // đơn · đặt hãng · hủy tìm/chuyển tay · bắt đầu tay · chuyển bước tay · đính chính ghim
-    Route::post('/orders/{order}/delivery/quote', [DeliveryController::class, 'quoteForOrder']);
-    Route::post('/orders/{order}/delivery/book', [DeliveryController::class, 'book']);
-    Route::post('/orders/{order}/delivery/to-manual', [DeliveryController::class, 'toManual']);
-    Route::post('/orders/{order}/delivery/manual/start', [DeliveryController::class, 'manualStart']);
-    Route::post('/orders/{order}/delivery/manual/advance', [DeliveryController::class, 'manualAdvance']);
-    Route::post('/orders/{order}/delivery/pin', [DeliveryController::class, 'correctPin']);
-    Route::get('/orders/{order}/delivery/logs', [DeliveryController::class, 'logs']);
-    Route::get('/delivery/failover-report', [DeliveryController::class, 'failoverReport']);
-    Route::get('/delivery/config', [DeliveryController::class, 'config'])->middleware('throttle:online-read');
+    Route::post('/orders/{order}/delivery/quote', [DeliveryController::class, 'quoteForOrder'])->middleware('permission:orders.edit');
+    Route::post('/orders/{order}/delivery/book', [DeliveryController::class, 'book'])->middleware('permission:orders.edit');
+    Route::post('/orders/{order}/delivery/to-manual', [DeliveryController::class, 'toManual'])->middleware('permission:orders.edit');
+    Route::post('/orders/{order}/delivery/manual/start', [DeliveryController::class, 'manualStart'])->middleware('permission:orders.edit');
+    Route::post('/orders/{order}/delivery/manual/advance', [DeliveryController::class, 'manualAdvance'])->middleware('permission:orders.edit');
+    Route::post('/orders/{order}/delivery/pin', [DeliveryController::class, 'correctPin'])->middleware('permission:orders.edit');
+    Route::get('/orders/{order}/delivery/logs', [DeliveryController::class, 'logs'])->middleware('permission:orders.list.view');
+    Route::get('/delivery/failover-report', [DeliveryController::class, 'failoverReport'])->middleware('permission:reports.operations.view');
+    Route::get('/delivery/config', [DeliveryController::class, 'config'])->middleware('throttle:online-read')->middleware('permission:orders.list.view');
 
     // Bàn phục vụ (Gói 3) — Gói 55 p11ae: ghi cần branches.manage (POS chỉ đọc)
-    Route::get('/tables', [TableController::class, 'index']);
+    Route::get('/tables', [TableController::class, 'index'])->middleware('permission:orders.list.view');
     Route::post('/tables', [TableController::class, 'store'])->middleware('permission:branches.tables.create');
-    Route::patch('/tables/{id}', [TableController::class, 'update'])->middleware('permission:branches.tables.edit');
-    Route::delete('/tables/{id}', [TableController::class, 'destroy'])->middleware('permission:branches.tables.delete');
+    Route::patch('/tables/{id}', [TableController::class, 'update'])->middleware('permission:branches.tables.edit')->whereNumber('id');
+    Route::delete('/tables/{id}', [TableController::class, 'destroy'])->middleware('permission:branches.tables.delete')->whereNumber('id');
 
     // Màn hình bếp/bar (KDS) — frontend poll mỗi 3s
-    Route::get('/kds/orders', [OrderController::class, 'kdsOrders']);
+    Route::get('/kds/orders', [OrderController::class, 'kdsOrders'])->middleware('permission:orders.list.view');
 
     // Ca làm việc
-    Route::get('/shifts/current', [ShiftController::class, 'currentShift']);
-    Route::post('/shifts/open', [ShiftController::class, 'openShift']);
-    Route::post('/shifts/{id}/expense', [ShiftController::class, 'addExpense']);
-    Route::post('/shifts/{id}/close', [ShiftController::class, 'closeShift']);
+    Route::get('/shifts/current', [ShiftController::class, 'currentShift'])->middleware('permission:finance.shifts.view');
+    Route::post('/shifts/open', [ShiftController::class, 'openShift'])->middleware('permission:finance.shifts.operate');
+    Route::post('/shifts/{id}/expense', [ShiftController::class, 'addExpense'])->middleware('permission:finance.shifts.operate');
+    Route::post('/shifts/{id}/close', [ShiftController::class, 'closeShift'])->middleware('permission:finance.shifts.operate');
+    // Spec ca két POS hợp nhất (2026-12-08) mục 5: Lịch sử ca ở Admin —
+    // đọc-only, gác bằng lá Thu chi (đối chiếu PermissionTree finance.transactions.view)
+    Route::get('/shifts', [ShiftController::class, 'index'])->middleware('permission:finance.transactions.view');
+    Route::get('/shifts/{id}', [ShiftController::class, 'show'])->middleware('permission:finance.transactions.view')->whereNumber('id');
 
     // Kho — Gói SEC: quick-adjust chỉ role có inventory.adjust
-    Route::get('/inventory/branch/{branchId}', [InventoryController::class, 'getStockByBranch']);
+    Route::get('/inventory/branch/{branchId}', [InventoryController::class, 'getStockByBranch'])->whereNumber('branchId')->middleware('permission:inventory.stock.view');
     // Spec P4-A1/A2: BTP dưới ngưỡng khẩu phần + lô sắp hết HSD
-    Route::get('/inventory/btp-low-stock', [InventoryController::class, 'btpLowStock']);
-    Route::get('/inventory/expiring-batches', [InventoryController::class, 'expiringBatches']);
+    Route::get('/inventory/btp-low-stock', [InventoryController::class, 'btpLowStock'])->middleware('permission:inventory.stock.view');
+    Route::get('/inventory/expiring-batches', [InventoryController::class, 'expiringBatches'])->middleware('permission:inventory.stock.view');
     Route::middleware('permission:inventory.stock.adjust')->post('/inventory/quick-adjust', [InventoryController::class, 'quickAdjust']); // Gói 55 p11: −/+ nhanh
     Route::middleware('permission:inventory.inbound.create')->group(function () {
         Route::post('/inbound', [InboundController::class, 'store']);
@@ -404,6 +423,8 @@ Route::middleware('auth:sanctum')->group(function () {
     });
     // Gói 55 p11b: duyệt đề xuất điều chỉnh kho từ chênh lệch kiểm kê
     Route::get('/stocktake-adjustments', [StocktakeAdjustmentController::class, 'index'])->middleware('permission:inventory.stocktake.view');
+    // Spec bổ sung kiểm kho (2026-12-08) hạng mục 4: lịch sử biến động kho
+    Route::get('/stock-movements', [StockMovementController::class, 'index'])->middleware('permission:inventory.stocktake.view');
     Route::middleware('permission:inventory.stocktake.approve')->group(function () {
         Route::post('/stocktake-adjustments/{id}/approve', [StocktakeAdjustmentController::class, 'approve'])->whereNumber('id');
         Route::post('/stocktake-adjustments/{id}/reject', [StocktakeAdjustmentController::class, 'reject'])->whereNumber('id');
@@ -427,53 +448,53 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('accounts', AccountController::class)->only(['store'])->middleware('permission:finance.transactions.create')->whereNumber('account');
     Route::apiResource('accounts', AccountController::class)->only(['update'])->middleware('permission:finance.transactions.edit')->whereNumber('account');
     Route::apiResource('accounts', AccountController::class)->only(['destroy'])->middleware('permission:finance.transactions.delete')->whereNumber('account');
-    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['index', 'show'])->middleware('permission:finance.transactions.view');
-    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['store'])->middleware('permission:finance.transactions.create');
-    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['update'])->middleware('permission:finance.transactions.edit');
-    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['destroy'])->middleware('permission:finance.transactions.delete');
+    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['index', 'show'])->middleware('permission:finance.transactions.view')->whereNumber('prepaid_expense');
+    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['store'])->middleware('permission:finance.transactions.create')->whereNumber('prepaid_expense');
+    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['update'])->middleware('permission:finance.transactions.edit')->whereNumber('prepaid_expense');
+    Route::apiResource('prepaid-expenses', PrepaidExpenseController::class)->only(['destroy'])->middleware('permission:finance.transactions.delete')->whereNumber('prepaid_expense');
     // Gói PNL kênh sàn (2026-10-31): đối soát phí marketing sàn theo (kênh × CN × tháng)
     Route::get('/channel-adjustments', [ChannelAdjustmentController::class, 'index'])->middleware('permission:finance.channels.view');
     Route::post('/channel-adjustments', [ChannelAdjustmentController::class, 'store'])->middleware('permission:finance.channels.create');
-    Route::put('/channel-adjustments/{id}', [ChannelAdjustmentController::class, 'update'])->middleware('permission:finance.channels.edit');
-    Route::post('/channel-adjustments/{id}/void', [ChannelAdjustmentController::class, 'voidAdjustment'])->middleware('permission:finance.channels.edit');
-    Route::post('/channel-adjustments/{id}/reopen', [ChannelAdjustmentController::class, 'reopen'])->middleware('permission:finance.channels.edit');
-    Route::get('/transaction-categories', [TransactionController::class, 'categories']);
+    Route::put('/channel-adjustments/{id}', [ChannelAdjustmentController::class, 'update'])->middleware('permission:finance.channels.edit')->whereNumber('id');
+    Route::post('/channel-adjustments/{id}/void', [ChannelAdjustmentController::class, 'voidAdjustment'])->middleware('permission:finance.channels.edit')->whereNumber('id');
+    Route::post('/channel-adjustments/{id}/reopen', [ChannelAdjustmentController::class, 'reopen'])->middleware('permission:finance.channels.edit')->whereNumber('id');
+    Route::get('/transaction-categories', [TransactionController::class, 'categories'])->middleware('permission:finance.categories.view');
 
     // Gói 29 (2026-10-09): Đối tác + công nợ (dùng chung toàn chuỗi)
     // Lưu ý: /partners/debt-summary PHẢI đứng trước /partners/{id} để không bị nuốt route.
     // Gói 55 p11ae: ghi cần inventory.manage (NCC phục vụ nhập hàng)
-    Route::get('/partners', [PartnerController::class, 'index']);
-    Route::get('/partners/debt-summary', [PartnerController::class, 'debtSummary']);
-    Route::get('/partners/{id}', [PartnerController::class, 'show'])->whereNumber('id');
-    Route::get('/partners/{id}/payments', [PartnerController::class, 'payments'])->whereNumber('id');
+    Route::get('/partners', [PartnerController::class, 'index'])->middleware('permission:inventory.partners.view');
+    Route::get('/partners/debt-summary', [PartnerController::class, 'debtSummary'])->middleware('permission:inventory.partners.view');
+    Route::get('/partners/{id}', [PartnerController::class, 'show'])->whereNumber('id')->middleware('permission:inventory.partners.view');
+    Route::get('/partners/{id}/payments', [PartnerController::class, 'payments'])->whereNumber('id')->middleware('permission:inventory.partners.view');
     Route::post('/partners', [PartnerController::class, 'store'])->middleware('permission:inventory.partners.create');
     Route::put('/partners/{id}', [PartnerController::class, 'update'])->whereNumber('id')->middleware('permission:inventory.partners.edit');
     Route::delete('/partners/{id}', [PartnerController::class, 'destroy'])->whereNumber('id')->middleware('permission:inventory.partners.delete');
 
     // Gói 4: nguyên vật liệu — Gói 55 p11ae: ghi cần inventory.manage
-    Route::get('/materials', [MaterialController::class, 'index']);
-    Route::get('/materials/{id}/linked-products', [MaterialController::class, 'linkedProducts']); // Gói 55 p11m
-    Route::post('/materials/{id}/unlink', [MaterialController::class, 'unlinkProduct'])->middleware('permission:inventory.materials.edit'); // Gói 55 p11n
+    Route::get('/materials', [MaterialController::class, 'index'])->middleware('permission:inventory.materials.view');
+    Route::get('/materials/{id}/linked-products', [MaterialController::class, 'linkedProducts'])->whereNumber('id')->middleware('permission:inventory.materials.view'); // Gói 55 p11m
+    Route::post('/materials/{id}/unlink', [MaterialController::class, 'unlinkProduct'])->middleware('permission:inventory.materials.edit')->whereNumber('id'); // Gói 55 p11n
     Route::post('/materials', [MaterialController::class, 'store'])->middleware('permission:inventory.materials.create');
-    Route::patch('/materials/{id}', [MaterialController::class, 'update'])->middleware('permission:inventory.materials.edit');
-    Route::delete('/materials/{id}', [MaterialController::class, 'destroy'])->middleware('permission:inventory.materials.delete');
+    Route::patch('/materials/{id}', [MaterialController::class, 'update'])->middleware('permission:inventory.materials.edit')->whereNumber('id');
+    Route::delete('/materials/{id}', [MaterialController::class, 'destroy'])->middleware('permission:inventory.materials.delete')->whereNumber('id');
     Route::post('/materials/bulk', [MaterialController::class, 'bulk'])->middleware('permission:inventory.materials.edit'); // Gói 55 p11l
     Route::post('/materials/bulk-update', [MaterialController::class, 'bulkUpdate'])->middleware('permission:inventory.materials.edit'); // Gói 55 p11w
     Route::post('/materials/import-preview', [MaterialController::class, 'importPreview'])->middleware('permission:inventory.materials.edit'); // Gói 55 p11s
 
     // Gói 22: loại danh mục nguyên liệu (nhóm kiểm kho động) — Gói 55 p11ae: ghi cần inventory.manage
-    Route::get('/material-categories', [MaterialCategoryController::class, 'index']);
+    Route::get('/material-categories', [MaterialCategoryController::class, 'index'])->middleware('permission:inventory.materials.view');
     Route::post('/material-categories', [MaterialCategoryController::class, 'store'])->middleware('permission:inventory.materials.create');
     Route::post('/material-categories/reorder', [MaterialCategoryController::class, 'reorder'])->middleware('permission:inventory.materials.edit');
-    Route::patch('/material-categories/{id}', [MaterialCategoryController::class, 'update'])->middleware('permission:inventory.materials.edit');
-    Route::delete('/material-categories/{id}', [MaterialCategoryController::class, 'destroy'])->middleware('permission:inventory.materials.delete');
+    Route::patch('/material-categories/{id}', [MaterialCategoryController::class, 'update'])->middleware('permission:inventory.materials.edit')->whereNumber('id');
+    Route::delete('/material-categories/{id}', [MaterialCategoryController::class, 'destroy'])->middleware('permission:inventory.materials.delete')->whereNumber('id');
 
     // Gói 4: chế biến bán thành phẩm
-    Route::get('/production-recipes', [ProductionController::class, 'recipes']);
+    Route::get('/production-recipes', [ProductionController::class, 'recipes'])->middleware('permission:inventory.production.view');
     Route::post('/production-recipes', [ProductionController::class, 'storeRecipe'])->middleware('permission:inventory.production.create');
-    Route::delete('/production-recipes/{id}', [ProductionController::class, 'destroyRecipe'])->middleware('permission:inventory.production.delete');
+    Route::delete('/production-recipes/{id}', [ProductionController::class, 'destroyRecipe'])->middleware('permission:inventory.production.delete')->whereNumber('id');
     Route::post('/productions', [ProductionController::class, 'produce'])->middleware('permission:inventory.production.create');
-    Route::get('/productions', [ProductionController::class, 'index']);
+    Route::get('/productions', [ProductionController::class, 'index'])->middleware('permission:inventory.production.view');
 
     // Gói 4: kiểm kê kho — Gói SEC: chỉ role có inventory.manage
     Route::get('/stocktakes', [StocktakeController::class, 'index'])->middleware('permission:inventory.stocktake.view');
@@ -520,15 +541,27 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/customers/{id}/password-setup-window', [CustomerController::class, 'openPasswordSetupWindow'])->whereNumber('id')->middleware('permission:customers.list.edit');
     Route::delete('/customers/{id}/password-setup-window', [CustomerController::class, 'closePasswordSetupWindow'])->whereNumber('id')->middleware('permission:customers.list.edit');
     Route::post('/customers/{id}/regenerate-member-code', [CustomerController::class, 'regenerateMemberCode'])->whereNumber('id')->middleware('permission:customers.list.edit');
+    // Đợt 4 mục A: Admin mở khóa tay khóa mật khẩu lũy tiến của khách.
+    Route::post('/customers/{id}/unlock-credentials', [CustomerController::class, 'unlockCredentials'])->whereNumber('id')->middleware('permission:customers.list.edit');
     Route::post('/customers/{id}/adjust-points', [CustomerController::class, 'adjustPoints'])->whereNumber('id')->middleware('permission:customers.list.points');
     // Loyalty 2.0: thu hồi coupon trong ví (hoàn điểm về lô gốc nếu coupon do đổi điểm phát)
     Route::post('/customers/{id}/coupons/{couponId}/revoke', [CustomerController::class, 'revokeCoupon'])->whereNumber('id')->whereNumber('couponId')->middleware('permission:customers.list.edit');
+    // Đợt 3 mục B (NĐ13): hàng đợi yêu cầu quyền riêng tư + dữ kiện quá
+    // hạn/hold + bản sao dữ kiện — lá customers.privacy.view (đọc) /
+    // customers.privacy.edit (ghi), trong nhóm quản trị + employee.active.
+    Route::get('/privacy-requests', [PrivacyAdminController::class, 'index'])->middleware('permission:customers.privacy.view');
+    Route::post('/privacy-requests', [PrivacyAdminController::class, 'store'])->middleware('permission:customers.privacy.edit');
+    Route::patch('/privacy-requests/{id}', [PrivacyAdminController::class, 'update'])->whereNumber('id')->middleware('permission:customers.privacy.edit');
+    Route::get('/privacy/retention', [PrivacyAdminController::class, 'retention'])->middleware('permission:customers.privacy.view');
+    Route::post('/privacy/hold', [PrivacyAdminController::class, 'hold'])->middleware('permission:customers.privacy.edit');
+    Route::get('/customers/{id}/data-export', [PrivacyAdminController::class, 'dataExport'])->whereNumber('id')->middleware('permission:customers.privacy.view');
 
     // Gói 5: hạng thành viên + cấu hình quy đổi điểm — Gói 55 p11ae: ghi cần customers.manage
-    Route::get('/membership-tiers', [MembershipTierController::class, 'index']);
+    Route::post('/uploads/tier-cover', [UploadController::class, 'tierCover'])->middleware('permission:customers.tiers.edit'); // Spec bìa-theo-hạng 2026-12-02
+    Route::get('/membership-tiers', [MembershipTierController::class, 'index'])->middleware('permission:customers.tiers.view');
     Route::post('/membership-tiers', [MembershipTierController::class, 'store'])->middleware('permission:customers.tiers.edit');
-    Route::patch('/membership-tiers/{id}', [MembershipTierController::class, 'update'])->middleware('permission:customers.tiers.edit');
-    Route::delete('/membership-tiers/{id}', [MembershipTierController::class, 'destroy'])->middleware('permission:customers.tiers.edit');
+    Route::patch('/membership-tiers/{id}', [MembershipTierController::class, 'update'])->middleware('permission:customers.tiers.edit')->whereNumber('id');
+    Route::delete('/membership-tiers/{id}', [MembershipTierController::class, 'destroy'])->middleware('permission:customers.tiers.edit')->whereNumber('id');
     Route::post('/membership-tiers/redeem-config', [MembershipTierController::class, 'updateRedeemConfig'])->middleware('permission:customers.tiers.edit');
     // Loyalty 2.0: cấu hình loyalty toàn cục (cửa sổ/HSD/cảnh báo/Double Days/coupon chào hạng)
     Route::post('/membership-tiers/loyalty-config', [MembershipTierController::class, 'updateLoyaltyConfig'])->middleware('permission:customers.tiers.edit');
@@ -537,62 +570,66 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/admin/minigame/config', [AdminMinigameController::class, 'updateConfig'])->middleware('permission:customers.minigame.edit');
     Route::get('/admin/minigame/stats', [AdminMinigameController::class, 'stats'])->middleware('permission:customers.minigame.view');
     Route::get('/admin/minigame/sessions', [AdminMinigameController::class, 'sessions'])->middleware('permission:customers.minigame.view');
-    Route::post('/admin/minigame/sessions/{id}/revoke', [AdminMinigameController::class, 'revoke'])->middleware('permission:customers.minigame.edit');
+    Route::post('/admin/minigame/sessions/{id}/revoke', [AdminMinigameController::class, 'revoke'])->middleware('permission:customers.minigame.edit')->whereNumber('id');
 
     // Loyalty 2.0: Cửa hàng điểm — Admin CRUD món đổi (đọc mở trong nhóm auth,
     // ghi cần customers.manage như các cấu hình loyalty khác)
-    Route::get('/point-exchange-items', [PointExchangeItemController::class, 'index']);
+    Route::get('/point-exchange-items', [PointExchangeItemController::class, 'index'])->middleware('permission:customers.exchange.view');
     Route::post('/point-exchange-items', [PointExchangeItemController::class, 'store'])->middleware('permission:customers.exchange.create');
-    Route::patch('/point-exchange-items/{id}', [PointExchangeItemController::class, 'update'])->middleware('permission:customers.exchange.edit');
-    Route::delete('/point-exchange-items/{id}', [PointExchangeItemController::class, 'destroy'])->middleware('permission:customers.exchange.delete');
+    Route::patch('/point-exchange-items/{id}', [PointExchangeItemController::class, 'update'])->middleware('permission:customers.exchange.edit')->whereNumber('id');
+    Route::delete('/point-exchange-items/{id}', [PointExchangeItemController::class, 'destroy'])->middleware('permission:customers.exchange.delete')->whereNumber('id');
 
     // Gói 5: khuyến mại — Gói SEC: ghi chỉ role có products.manage (eligible mở cho POS/Mini App)
-    Route::get('/promotions', [PromotionController::class, 'index']);
-    Route::post('/promotions/eligible', [PromotionController::class, 'eligible'])->middleware('throttle:online-read')->middleware('throttle:60,1');
-    Route::get('/promotions/{id}', [PromotionController::class, 'show']);
+    Route::get('/promotions', [PromotionController::class, 'index'])->middleware('permission:products.promotions.view');
+    Route::post('/promotions/eligible', [PromotionController::class, 'eligible'])->middleware('throttle:online-read')->middleware('throttle:60,1')->middleware('permission:orders.create');
+    Route::get('/promotions/{id}', [PromotionController::class, 'show'])->whereNumber('id')->middleware('permission:products.promotions.view');
     Route::post('/promotions', [PromotionController::class, 'store'])->middleware('permission:products.promotions.create');
-    Route::patch('/promotions/{id}', [PromotionController::class, 'update'])->middleware('permission:products.promotions.edit');
-    Route::delete('/promotions/{id}', [PromotionController::class, 'destroy'])->middleware('permission:products.promotions.delete');
+    Route::patch('/promotions/{id}', [PromotionController::class, 'update'])->middleware('permission:products.promotions.edit')->whereNumber('id');
+    Route::delete('/promotions/{id}', [PromotionController::class, 'destroy'])->middleware('permission:products.promotions.delete')->whereNumber('id');
 
     // Spec 5 (2026-10-21): UI quản lý voucher — CRUD backend MỚI TOÀN BỘ.
     // Ghi: cùng phân quyền quản lý KM; đọc mở như /promotions.
-    Route::get('/vouchers', [VoucherController::class, 'index']);
-    Route::get('/vouchers/{id}', [VoucherController::class, 'show']);
-    Route::get('/vouchers/{id}/usages', [VoucherController::class, 'usages']);
+    Route::get('/vouchers', [VoucherController::class, 'index'])->middleware('permission:products.vouchers.view');
+    // Đợt 1 (2026-12-11): tra 1 mã voucher tại POS — tối thiểu, gác orders.create
+    Route::get('/vouchers/lookup', [VoucherController::class, 'lookup'])->middleware('permission:orders.create');
+    Route::get('/vouchers/{id}', [VoucherController::class, 'show'])->whereNumber('id')->middleware('permission:products.vouchers.view');
+    Route::get('/vouchers/{id}/usages', [VoucherController::class, 'usages'])->whereNumber('id')->middleware('permission:products.vouchers.view');
     Route::post('/vouchers', [VoucherController::class, 'store'])->middleware('permission:products.vouchers.create');
-    Route::put('/vouchers/{id}', [VoucherController::class, 'update'])->middleware('permission:products.vouchers.edit');
-    Route::delete('/vouchers/{id}', [VoucherController::class, 'destroy'])->middleware('permission:products.vouchers.delete');
+    Route::put('/vouchers/{id}', [VoucherController::class, 'update'])->middleware('permission:products.vouchers.edit')->whereNumber('id');
+    Route::delete('/vouchers/{id}', [VoucherController::class, 'destroy'])->middleware('permission:products.vouchers.delete')->whereNumber('id');
 
     // SPEC R&D (2026-10-21, Đại Vương chốt): phân hệ R&D 3 tab — menu cấp 1 riêng.
     // Đọc: controller tự kiểm products.rd.view HOẶC reports.overview.view. Ghi/duyệt: products.rd.edit.
-    Route::get('/rd/meta', [RDController::class, 'meta']);
-    Route::get('/rd/products', [RDController::class, 'index']);
-    Route::get('/rd/products/{id}', [RDController::class, 'show']);
-    Route::get('/rd/fixed-costs', [RDController::class, 'fixedCosts']);
-    Route::get('/rd/break-even', [RDController::class, 'breakEven']);
+    Route::get('/rd/meta', [RDController::class, 'meta'])->middleware('permission:products.rd.view');
+    Route::get('/rd/products', [RDController::class, 'index'])->middleware('permission:products.rd.view');
+    Route::get('/rd/products/{id}', [RDController::class, 'show'])->whereNumber('id')->middleware('permission:products.rd.view');
+    Route::get('/rd/fixed-costs', [RDController::class, 'fixedCosts'])->middleware('permission:products.rd.view');
+    Route::get('/rd/break-even', [RDController::class, 'breakEven'])->middleware('permission:products.rd.view');
     Route::post('/rd/products', [RDController::class, 'store'])->middleware('permission:products.rd.create');
-    Route::put('/rd/products/{id}', [RDController::class, 'update'])->middleware('permission:products.rd.edit');
-    Route::put('/rd/products/{id}/quick-price', [RDController::class, 'quickPrice'])->middleware('permission:products.rd.edit');
-    Route::post('/rd/products/{id}/clone', [RDController::class, 'clone'])->middleware('permission:products.rd.edit');
-    Route::post('/rd/products/{id}/approve', [RDController::class, 'approve'])->middleware('permission:products.rd.approve');
-    Route::post('/rd/products/{id}/discard', [RDController::class, 'discard'])->middleware('permission:products.rd.edit');
-    Route::post('/rd/products/{id}/restore', [RDController::class, 'restore'])->middleware('permission:products.rd.edit');
-    Route::delete('/rd/products/{id}', [RDController::class, 'destroy'])->middleware('permission:products.rd.delete');
+    Route::put('/rd/products/{id}', [RDController::class, 'update'])->middleware('permission:products.rd.edit')->whereNumber('id');
+    Route::put('/rd/products/{id}/quick-price', [RDController::class, 'quickPrice'])->middleware('permission:products.rd.edit')->whereNumber('id');
+    Route::post('/rd/products/{id}/clone', [RDController::class, 'clone'])->middleware('permission:products.rd.edit')->whereNumber('id');
+    Route::post('/rd/products/{id}/approve', [RDController::class, 'approve'])->middleware('permission:products.rd.approve')->whereNumber('id');
+    Route::post('/rd/products/{id}/discard', [RDController::class, 'discard'])->middleware('permission:products.rd.edit')->whereNumber('id');
+    Route::post('/rd/products/{id}/restore', [RDController::class, 'restore'])->middleware('permission:products.rd.edit')->whereNumber('id');
+    Route::delete('/rd/products/{id}', [RDController::class, 'destroy'])->middleware('permission:products.rd.delete')->whereNumber('id');
     Route::post('/rd/fixed-costs', [RDController::class, 'storeFixedCost'])->middleware('permission:products.rd.create');
-    Route::put('/rd/fixed-costs/{id}', [RDController::class, 'updateFixedCost'])->middleware('permission:products.rd.edit');
-    Route::delete('/rd/fixed-costs/{id}', [RDController::class, 'destroyFixedCost'])->middleware('permission:products.rd.delete');
+    Route::put('/rd/fixed-costs/{id}', [RDController::class, 'updateFixedCost'])->middleware('permission:products.rd.edit')->whereNumber('id');
+    Route::delete('/rd/fixed-costs/{id}', [RDController::class, 'destroyFixedCost'])->middleware('permission:products.rd.delete')->whereNumber('id');
     Route::put('/rd/utilities-category', [RDController::class, 'setUtilitiesCategory'])->middleware('permission:products.rd.edit');
 
     // Gói 6: nhân viên xác nhận đơn online (đã nhận tiền -> trừ kho, vào KDS)
-    Route::post('/orders/{id}/confirm-payment', [OnlineOrderController::class, 'confirmPayment'])->middleware('permission:orders.edit');
+    Route::post('/orders/{id}/confirm-payment', [OnlineOrderController::class, 'confirmPayment'])->middleware('permission:orders.edit')->whereNumber('id');
     // Nút hoàn tác xác nhận thanh toán (2026-11-12): dùng chung orders.edit với nút xác nhận (Đại Vương chốt phân quyền)
-    Route::post('/orders/{id}/undo-payment', [OnlineOrderController::class, 'undoPayment'])->middleware('permission:orders.edit');
+    Route::post('/orders/{id}/undo-payment', [OnlineOrderController::class, 'undoPayment'])->middleware('permission:orders.edit')->whereNumber('id');
+    // Spec delta ca két (2026-12-08) mục 2: đổi phương thức thanh toán đơn online tại quầy (chưa thu tiền)
+    Route::post('/orders/{id}/payment-method', [OnlineOrderController::class, 'changePaymentMethod'])->middleware('permission:orders.edit')->whereNumber('id');
     // Gói 11: tạo mã QR tích điểm cho đơn POS
-    Route::post('/orders/{id}/claim-qr', [OrderController::class, 'claimQr'])->middleware('permission:orders.edit');
+    Route::post('/orders/{id}/claim-qr', [OrderController::class, 'claimQr'])->middleware('permission:orders.edit')->whereNumber('id');
 
     // Gói 6: cấu hình bán online — Gói SEC: ghi chi nhánh chỉ role có branches.manage
     Route::post('/branches', [BranchController::class, 'store'])->middleware('permission:branches.list.create');
-    Route::patch('/branches/{id}', [BranchController::class, 'update'])->middleware('permission:branches.list.edit');
+    Route::patch('/branches/{id}', [BranchController::class, 'update'])->middleware('permission:branches.list.edit')->whereNumber('id');
 
     // Gói 10f: upload ảnh cover Mini App (jpg/png/webp <= 1MB, tự crop 1200x500)
     // Gói 38: settings + upload cover — CHỈ role có settings.general.edit
@@ -610,74 +647,76 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/settings/privacy-policy/reset', [SettingsController::class, 'resetPrivacyPolicy']);
         Route::get('/units', [UnitController::class, 'index']);
         Route::post('/units', [UnitController::class, 'store']);
-        Route::put('/units/{id}', [UnitController::class, 'update']);
-        Route::delete('/units/{id}', [UnitController::class, 'destroy']);
+        Route::put('/units/{id}', [UnitController::class, 'update'])->whereNumber('id');
+        Route::delete('/units/{id}', [UnitController::class, 'destroy'])->whereNumber('id');
         // Spec danh mục dùng chung (2026-10-19): CRUD 13 tab danh mục nghiệp vụ
         Route::get('/shared-categories/groups', [SharedCategoryController::class, 'groups']);
         Route::get('/shared-categories/all', [SharedCategoryController::class, 'adminIndex']);
         Route::post('/shared-categories', [SharedCategoryController::class, 'store']);
-        Route::patch('/shared-categories/{id}', [SharedCategoryController::class, 'update']);
-        Route::delete('/shared-categories/{id}', [SharedCategoryController::class, 'destroy']);
+        Route::patch('/shared-categories/{id}', [SharedCategoryController::class, 'update'])->whereNumber('id');
+        Route::delete('/shared-categories/{id}', [SharedCategoryController::class, 'destroy'])->whereNumber('id');
         Route::post('/shared-categories/restore-defaults', [SharedCategoryController::class, 'restoreDefaults']);
     });
     // Gói 52: phương thức thanh toán + đơn vị tính
     Route::get('/payment-methods', [PaymentMethodController::class, 'index'])->middleware('permission:settings.payments.view');
     Route::middleware('permission:settings.payments.edit')->group(function () {
         Route::post('/payment-methods', [PaymentMethodController::class, 'store']);
-        Route::put('/payment-methods/{id}', [PaymentMethodController::class, 'update']);
-        Route::delete('/payment-methods/{id}', [PaymentMethodController::class, 'destroy']);
+        Route::put('/payment-methods/{id}', [PaymentMethodController::class, 'update'])->whereNumber('id');
+        Route::delete('/payment-methods/{id}', [PaymentMethodController::class, 'destroy'])->whereNumber('id');
     });
     // Gói 55: tên thay thế món (alias) — dữ kiện mặt hàng
     Route::get('/product-aliases', [ProductAliasController::class, 'index'])->middleware('permission:products.list.view');
     Route::post('/product-aliases', [ProductAliasController::class, 'store'])->middleware('permission:products.list.edit');
-    Route::delete('/product-aliases/{id}', [ProductAliasController::class, 'destroy'])->middleware('permission:products.list.edit');
+    Route::delete('/product-aliases/{id}', [ProductAliasController::class, 'destroy'])->middleware('permission:products.list.edit')->whereNumber('id');
     // Gói 40: quản lý danh mục lỗi 3 Chuyên (cấu hình nhân sự phi-lương)
     Route::post('/violation-types', [ViolationController::class, 'typesStore'])->middleware('permission:staff.config.edit');
-    Route::put('/violation-types/{id}', [ViolationController::class, 'typesUpdate'])->middleware('permission:staff.config.edit');
-    Route::delete('/violation-types/{id}', [ViolationController::class, 'typesDestroy'])->middleware('permission:staff.config.edit');
+    Route::put('/violation-types/{id}', [ViolationController::class, 'typesUpdate'])->middleware('permission:staff.config.edit')->whereNumber('id');
+    Route::delete('/violation-types/{id}', [ViolationController::class, 'typesDestroy'])->middleware('permission:staff.config.edit')->whereNumber('id');
     // Gói 59: QR hub nhân viên (xem / tạo lại) — tầng bí mật, chỉ Chủ Sở Hữu.
     Route::get('/staff-hub-qr', [StaffHubQrController::class, 'show'])->middleware('permission:settings.secrets.view');
     Route::post('/staff-hub-qr/regenerate', [StaffHubQrController::class, 'regenerate'])->middleware('permission:settings.secrets.edit');
-    Route::get('/settings', [SettingsController::class, 'index']); // Gói 8a: thuế & giá
+    Route::get('/settings', [SettingsController::class, 'index'])->middleware('permission:settings.general.view'); // Gói 8a: thuế & giá
+    // Đợt 1 (2026-12-11): thiết lập tối thiểu cho POS in bill (không lộ số TK)
+    Route::get('/settings/pos', [SettingsController::class, 'posSettings'])->middleware('permission:orders.list.view');
     // Gói 7p: màu chủ đạo giao diện (Đại Vương tự pick)
     Route::get('/settings/theme', [SettingsController::class, 'theme']);
 
     // Gói 8a: kênh bán hàng (giá theo kênh) — Gói 55 p11ae: ghi cần products.manage
-    Route::get('/price-lists', [PriceListController::class, 'index']);
+    Route::get('/price-lists', [PriceListController::class, 'index'])->middleware('permission:products.prices.view');
     // Spec danh mục dùng chung (2026-10-19): dropdown danh mục public (chỉ active)
-    Route::get('/shared-categories', [SharedCategoryController::class, 'index']);
+    Route::get('/shared-categories', [SharedCategoryController::class, 'index'])->middleware('permission:settings.general.view');
     Route::post('/price-lists', [PriceListController::class, 'store'])->middleware('permission:products.prices.create');
     Route::post('/price-lists/reorder', [PriceListController::class, 'reorder'])->middleware('permission:products.prices.edit');
     Route::patch('/price-lists/{priceList}', [PriceListController::class, 'update'])->middleware('permission:products.prices.edit');
     Route::delete('/price-lists/{priceList}', [PriceListController::class, 'destroy'])->middleware('permission:products.prices.delete');
 
     // Gói 7b: nhóm tùy chọn — Gói 55 p11ae: ghi cần products.manage (đọc mở cho POS)
-    Route::get('/option-groups', [OptionGroupController::class, 'index']);
-    Route::get('/option-groups/{id}/products', [OptionGroupController::class, 'products']);
-    Route::get('/options/{id}/recipes', [OptionGroupController::class, 'optionRecipes']);
+    Route::get('/option-groups', [OptionGroupController::class, 'index'])->middleware('permission:products.options.view');
+    Route::get('/option-groups/{id}/products', [OptionGroupController::class, 'products'])->whereNumber('id')->middleware('permission:products.options.view');
+    Route::get('/options/{id}/recipes', [OptionGroupController::class, 'optionRecipes'])->whereNumber('id')->middleware('permission:products.options.view');
     Route::post('/option-groups', [OptionGroupController::class, 'store'])->middleware('permission:products.options.create');
-    Route::patch('/option-groups/{id}', [OptionGroupController::class, 'update'])->middleware('permission:products.options.edit');
-    Route::delete('/option-groups/{id}', [OptionGroupController::class, 'destroy'])->middleware('permission:products.options.delete');
-    Route::post('/option-groups/{id}/options', [OptionGroupController::class, 'storeOption'])->middleware('permission:products.options.create');
-    Route::patch('/options/{id}', [OptionGroupController::class, 'updateOption'])->middleware('permission:products.options.edit');
-    Route::delete('/options/{id}', [OptionGroupController::class, 'destroyOption'])->middleware('permission:products.options.delete');
+    Route::patch('/option-groups/{id}', [OptionGroupController::class, 'update'])->middleware('permission:products.options.edit')->whereNumber('id');
+    Route::delete('/option-groups/{id}', [OptionGroupController::class, 'destroy'])->middleware('permission:products.options.delete')->whereNumber('id');
+    Route::post('/option-groups/{id}/options', [OptionGroupController::class, 'storeOption'])->middleware('permission:products.options.create')->whereNumber('id');
+    Route::patch('/options/{id}', [OptionGroupController::class, 'updateOption'])->middleware('permission:products.options.edit')->whereNumber('id');
+    Route::delete('/options/{id}', [OptionGroupController::class, 'destroyOption'])->middleware('permission:products.options.delete')->whereNumber('id');
     // Gói 8a: kéo-thả, gán mặt hàng, định mức tùy chọn
     Route::post('/option-groups/reorder', [OptionGroupController::class, 'reorder'])->middleware('permission:products.options.edit');
-    Route::post('/option-groups/{id}/options/reorder', [OptionGroupController::class, 'reorderOptions'])->middleware('permission:products.options.edit');
-    Route::post('/option-groups/{id}/products', [OptionGroupController::class, 'assignProducts'])->middleware('permission:products.options.edit');
-    Route::put('/options/{id}/recipes', [OptionGroupController::class, 'updateOptionRecipes'])->middleware('permission:products.options.edit');
+    Route::post('/option-groups/{id}/options/reorder', [OptionGroupController::class, 'reorderOptions'])->middleware('permission:products.options.edit')->whereNumber('id');
+    Route::post('/option-groups/{id}/products', [OptionGroupController::class, 'assignProducts'])->middleware('permission:products.options.edit')->whereNumber('id');
+    Route::put('/options/{id}/recipes', [OptionGroupController::class, 'updateOptionRecipes'])->middleware('permission:products.options.edit')->whereNumber('id');
 
     // Gói 7f: quản lý thực đơn (POS/App) — Gói 55 p11ae: ghi cần products.manage
-    Route::get('/menus', [MenuAdminController::class, 'index']);
-    Route::get('/menus/{id}', [MenuAdminController::class, 'show']);
-    Route::get('/menus/{id}/search-products', [MenuAdminController::class, 'searchProducts']);
+    Route::get('/menus', [MenuAdminController::class, 'index'])->middleware('permission:products.menus.view');
+    Route::get('/menus/{id}', [MenuAdminController::class, 'show'])->whereNumber('id')->middleware('permission:products.menus.view');
+    Route::get('/menus/{id}/search-products', [MenuAdminController::class, 'searchProducts'])->whereNumber('id')->middleware('permission:products.menus.view');
     Route::post('/menus', [MenuAdminController::class, 'store'])->middleware('permission:products.menus.create');
     Route::post('/menus/reorder', [MenuAdminController::class, 'reorder'])->middleware('permission:products.menus.edit');
-    Route::patch('/menus/{id}', [MenuAdminController::class, 'update'])->middleware('permission:products.menus.edit');
-    Route::delete('/menus/{id}', [MenuAdminController::class, 'destroy'])->middleware('permission:products.menus.delete');
-    Route::post('/menus/{id}/products', [MenuAdminController::class, 'attachProduct'])->middleware('permission:products.menus.edit');
-    Route::delete('/menus/{id}/products/{productId}', [MenuAdminController::class, 'detachProduct'])->middleware('permission:products.menus.edit');
-    Route::post('/menus/{id}/products/reorder', [MenuAdminController::class, 'reorderProducts'])->middleware('permission:products.menus.edit');
+    Route::patch('/menus/{id}', [MenuAdminController::class, 'update'])->middleware('permission:products.menus.edit')->whereNumber('id');
+    Route::delete('/menus/{id}', [MenuAdminController::class, 'destroy'])->middleware('permission:products.menus.delete')->whereNumber('id');
+    Route::post('/menus/{id}/products', [MenuAdminController::class, 'attachProduct'])->middleware('permission:products.menus.edit')->whereNumber('id');
+    Route::delete('/menus/{id}/products/{productId}', [MenuAdminController::class, 'detachProduct'])->middleware('permission:products.menus.edit')->whereNumber('id')->whereNumber('productId');
+    Route::post('/menus/{id}/products/reorder', [MenuAdminController::class, 'reorderProducts'])->middleware('permission:products.menus.edit')->whereNumber('id');
 
     // Quản trị — Gói 55 p11ae: nhập kho trực tiếp cần inventory.manage
     Route::get('/admin/dashboard/stats', [AdminDashboardController::class, 'stats'])->middleware('permission:dashboard.view');
@@ -691,12 +730,12 @@ Route::middleware('auth:sanctum')->group(function () {
     // Gói 26: Nhân sự — đọc (mỗi đường gác đúng khóa lá cây §2; cụm lương
     // chỉ 2 tầng tài khoản — chức vụ không vào được dù có staff.* cũ).
     Route::get('/roles/matrix', [RoleController::class, 'matrix'])->middleware('permission:staff.roles.view');
-    Route::apiResource('roles', RoleController::class)->only(['index', 'show'])->parameters(['roles' => 'id'])->middleware('permission:staff.roles.view');
+    Route::apiResource('roles', RoleController::class)->only(['index', 'show'])->parameters(['roles' => 'id'])->middleware('permission:staff.roles.view')->whereNumber('id');
     Route::apiResource('employees', EmployeeController::class)->only(['index', 'show'])->parameters(['employees' => 'id'])->whereNumber('id')->middleware('permission:staff.employees.view');
-    Route::get('/salary/{id}', [SalaryController::class, 'show'])->middleware('permission:staff.salary.detail.view');
+    Route::get('/salary/{id}', [SalaryController::class, 'show'])->middleware('permission:staff.salary.detail.view')->whereNumber('id');
     Route::get('/salary-summary', [SalaryController::class, 'summary'])->middleware('permission:staff.salary.summary.view'); // Gói 55: tổng hợp lương toàn NV
-    Route::get('/salary/{id}/history', [SalaryController::class, 'history'])->middleware('permission:staff.salary.detail.view');
-    Route::get('/salary/{id}/days', [SalaryController::class, 'getDays'])->middleware('permission:staff.salary.detail.view');
+    Route::get('/salary/{id}/history', [SalaryController::class, 'history'])->middleware('permission:staff.salary.detail.view')->whereNumber('id');
+    Route::get('/salary/{id}/days', [SalaryController::class, 'getDays'])->middleware('permission:staff.salary.detail.view')->whereNumber('id');
     Route::get('/employees/{id}/insurance', [SalaryController::class, 'getInsurance'])->whereNumber('id')->middleware('permission:staff.salary.detail.view');
     Route::get('/holidays', [SalaryController::class, 'holidays'])->middleware('permission:staff.salary.config');
     Route::get('/salary-policies', [SalaryController::class, 'getPolicies'])->middleware('permission:staff.salary.config'); // Gói 30
@@ -711,7 +750,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/attendances/shift-stats', [AttendanceController::class, 'shiftStats'])->middleware('permission:attendance.grid.view'); // Gói 46: cột Tổng số ca
     Route::get('/leave-requests', [LeaveRequestController::class, 'index'])->middleware('permission:attendance.leaves.view');
     Route::get('/shift-leaves', [ShiftLeaveController::class, 'index'])->middleware('permission:attendance.leaves.view'); // Gói 46: xin nghỉ theo ca
-    Route::get('/branches/{id}/attendance-qr', [AttendanceQrController::class, 'show'])->middleware('permission:attendance.qr.view');
+    Route::get('/branches/{id}/attendance-qr', [AttendanceQrController::class, 'show'])->middleware('permission:attendance.qr.view')->whereNumber('id');
     Route::get('/schedule-notes', [WorkScheduleController::class, 'getNote'])->middleware('permission:attendance.notes.view'); // Gói 37
     Route::get('/schedule-notes/map', [WorkScheduleController::class, 'notesMap'])->middleware('permission:attendance.notes.view'); // Gói 37b
 
@@ -725,23 +764,25 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/invite-friends/orders', [InviteFriendsController::class, 'orders'])->middleware('permission:customers.invite.view');
 
     // Gói 26: Nhân sự — ghi (mỗi đường gác đúng khóa lá cây §2).
-    Route::apiResource('roles', RoleController::class)->only(['store', 'update', 'destroy'])->parameters(['roles' => 'id'])->middleware('permission:staff.roles.edit');
+    Route::apiResource('roles', RoleController::class)->only(['store', 'update', 'destroy'])->parameters(['roles' => 'id'])->middleware('permission:staff.roles.edit')->whereNumber('id');
     Route::apiResource('employees', EmployeeController::class)->only(['store'])->parameters(['employees' => 'id'])->whereNumber('id')->middleware('permission:staff.employees.create');
     Route::apiResource('employees', EmployeeController::class)->only(['update'])->parameters(['employees' => 'id'])->whereNumber('id')->middleware('permission:staff.employees.edit');
     Route::apiResource('employees', EmployeeController::class)->only(['destroy'])->parameters(['employees' => 'id'])->whereNumber('id')->middleware('permission:staff.employees.delete');
     Route::post('/employees/{id}/reset-pin', [EmployeeController::class, 'resetPin'])->whereNumber('id')->middleware('permission:staff.employees.edit');
     Route::post('/employees/{id}/reset-password', [EmployeeController::class, 'resetPassword'])->whereNumber('id')->middleware('permission:staff.employees.edit');
-    Route::post('/salary/{id}/record', [SalaryController::class, 'saveRecord'])->middleware('permission:staff.salary.edit');
-    Route::post('/salary/{id}/days', [SalaryController::class, 'saveDays'])->middleware('permission:staff.salary.edit');
+    // Đợt 4 mục A: Admin mở khóa tay khóa lũy tiến PIN/mật khẩu của NV.
+    Route::post('/employees/{id}/unlock-credentials', [EmployeeController::class, 'unlockCredentials'])->whereNumber('id')->middleware('permission:staff.employees.edit');
+    Route::post('/salary/{id}/record', [SalaryController::class, 'saveRecord'])->middleware('permission:staff.salary.edit')->whereNumber('id');
+    Route::post('/salary/{id}/days', [SalaryController::class, 'saveDays'])->middleware('permission:staff.salary.edit')->whereNumber('id');
     Route::post('/salary/import-attendance', [SalaryController::class, 'importAttendance'])->middleware('permission:staff.salary.edit'); // Đổ giờ công từ chấm công
-    Route::post('/salary/{id}/wage-levels', [SalaryController::class, 'addWageLevel'])->middleware('permission:staff.salary.config');
-    Route::delete('/salary/wage-levels/{id}', [SalaryController::class, 'deleteWageLevel'])->middleware('permission:staff.salary.config');
-    Route::post('/salary/{id}/rank-wage-levels', [SalaryController::class, 'addRankWageLevel'])->middleware('permission:staff.salary.config'); // Gói 67: lương cấp bậc
-    Route::delete('/salary/rank-wage-levels/{id}', [SalaryController::class, 'deleteRankWageLevel'])->middleware('permission:staff.salary.config');
-    Route::post('/salary/{id}/advances', [SalaryController::class, 'addAdvance'])->middleware('permission:staff.salary.money');
-    Route::delete('/salary/advances/{id}', [SalaryController::class, 'deleteAdvance'])->middleware('permission:staff.salary.money');
-    Route::post('/salary/{id}/bonuses', [SalaryController::class, 'addBonus'])->middleware('permission:staff.salary.money');
-    Route::delete('/salary/bonuses/{id}', [SalaryController::class, 'deleteBonus'])->middleware('permission:staff.salary.money');
+    Route::post('/salary/{id}/wage-levels', [SalaryController::class, 'addWageLevel'])->middleware('permission:staff.salary.config')->whereNumber('id');
+    Route::delete('/salary/wage-levels/{id}', [SalaryController::class, 'deleteWageLevel'])->middleware('permission:staff.salary.config')->whereNumber('id');
+    Route::post('/salary/{id}/rank-wage-levels', [SalaryController::class, 'addRankWageLevel'])->middleware('permission:staff.salary.config')->whereNumber('id'); // Gói 67: lương cấp bậc
+    Route::delete('/salary/rank-wage-levels/{id}', [SalaryController::class, 'deleteRankWageLevel'])->middleware('permission:staff.salary.config')->whereNumber('id');
+    Route::post('/salary/{id}/advances', [SalaryController::class, 'addAdvance'])->middleware('permission:staff.salary.money')->whereNumber('id');
+    Route::delete('/salary/advances/{id}', [SalaryController::class, 'deleteAdvance'])->middleware('permission:staff.salary.money')->whereNumber('id');
+    Route::post('/salary/{id}/bonuses', [SalaryController::class, 'addBonus'])->middleware('permission:staff.salary.money')->whereNumber('id');
+    Route::delete('/salary/bonuses/{id}', [SalaryController::class, 'deleteBonus'])->middleware('permission:staff.salary.money')->whereNumber('id');
     Route::post('/employees/{id}/insurance', [SalaryController::class, 'saveInsurance'])->whereNumber('id')->middleware('permission:staff.salary.money');
     Route::delete('/employees/{id}/insurance', [SalaryController::class, 'deleteInsurance'])->whereNumber('id')->middleware('permission:staff.salary.money');
     // Spec P4-B1/B2: chốt + khóa kỳ lương (theo kỳ × CN — §3.8)
@@ -749,59 +790,59 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/salary-lock/lock', [SalaryController::class, 'lock'])->middleware('permission:staff.salary.lock');
     Route::post('/salary-lock/unlock', [SalaryController::class, 'unlock'])->middleware('permission:staff.salary.lock');
     // §3.7: ghi dấu lần xuất ảnh phiếu lương (frontend vẽ xong gọi beacon).
-    Route::post('/salary/{id}/export-log', [SalaryController::class, 'exportLog'])->middleware('permission:staff.salary.export');
+    Route::post('/salary/{id}/export-log', [SalaryController::class, 'exportLog'])->middleware('permission:staff.salary.export')->whereNumber('id');
     // Spec P4-B6: phụ cấp nhiều loại
     Route::get('/allowance-types', [SalaryController::class, 'allowanceTypes'])->middleware('permission:staff.salary.config');
     Route::post('/allowance-types', [SalaryController::class, 'storeAllowanceType'])->middleware('permission:staff.salary.config');
-    Route::patch('/allowance-types/{id}', [SalaryController::class, 'updateAllowanceType'])->middleware('permission:staff.salary.config');
-    Route::get('/salary/{id}/allowances', [SalaryController::class, 'employeeAllowances'])->middleware('permission:staff.salary.detail.view');
-    Route::post('/salary/{id}/allowances', [SalaryController::class, 'storeEmployeeAllowance'])->middleware('permission:staff.salary.money');
-    Route::delete('/salary/allowances/{id}', [SalaryController::class, 'destroyEmployeeAllowance'])->middleware('permission:staff.salary.money');
+    Route::patch('/allowance-types/{id}', [SalaryController::class, 'updateAllowanceType'])->middleware('permission:staff.salary.config')->whereNumber('id');
+    Route::get('/salary/{id}/allowances', [SalaryController::class, 'employeeAllowances'])->middleware('permission:staff.salary.detail.view')->whereNumber('id');
+    Route::post('/salary/{id}/allowances', [SalaryController::class, 'storeEmployeeAllowance'])->middleware('permission:staff.salary.money')->whereNumber('id');
+    Route::delete('/salary/allowances/{id}', [SalaryController::class, 'destroyEmployeeAllowance'])->middleware('permission:staff.salary.money')->whereNumber('id');
     Route::post('/holidays', [SalaryController::class, 'addHoliday'])->middleware('permission:staff.salary.config');
-    Route::patch('/holidays/{id}', [SalaryController::class, 'updateHoliday'])->middleware('permission:staff.salary.config'); // Gói 30
-    Route::delete('/holidays/{id}', [SalaryController::class, 'deleteHoliday'])->middleware('permission:staff.salary.config');
+    Route::patch('/holidays/{id}', [SalaryController::class, 'updateHoliday'])->middleware('permission:staff.salary.config')->whereNumber('id'); // Gói 30
+    Route::delete('/holidays/{id}', [SalaryController::class, 'deleteHoliday'])->middleware('permission:staff.salary.config')->whereNumber('id');
     Route::put('/salary-policies', [SalaryController::class, 'savePolicies'])->middleware('permission:staff.salary.config'); // Gói 30
-    Route::put('/salary/{id}/violations', [SalaryController::class, 'saveViolations'])->middleware('permission:staff.salary.edit'); // Gói 30
+    Route::put('/salary/{id}/violations', [SalaryController::class, 'saveViolations'])->middleware('permission:staff.salary.edit')->whereNumber('id'); // Gói 30
     // Gói 40: Trừ khác đa khoản
-    Route::get('/salary/{employee}/deductions', [SalaryController::class, 'listDeductions'])->middleware('permission:staff.salary.detail.view');
-    Route::post('/salary/{employee}/deductions', [SalaryController::class, 'storeDeduction'])->middleware('permission:staff.salary.money');
-    Route::post('/salary/{employee}/deductions/bulk', [SalaryController::class, 'bulkSaveDeductions'])->middleware('permission:staff.salary.money'); // Audit UX hạng 8: lưu 1 request
-    Route::put('/salary/deductions/{id}', [SalaryController::class, 'updateDeduction'])->middleware('permission:staff.salary.money');
-    Route::delete('/salary/deductions/{id}', [SalaryController::class, 'destroyDeduction'])->middleware('permission:staff.salary.money');
+    Route::get('/salary/{employee}/deductions', [SalaryController::class, 'listDeductions'])->middleware('permission:staff.salary.detail.view')->whereNumber('employee');
+    Route::post('/salary/{employee}/deductions', [SalaryController::class, 'storeDeduction'])->middleware('permission:staff.salary.money')->whereNumber('employee');
+    Route::post('/salary/{employee}/deductions/bulk', [SalaryController::class, 'bulkSaveDeductions'])->middleware('permission:staff.salary.money')->whereNumber('employee'); // Audit UX hạng 8: lưu 1 request
+    Route::put('/salary/deductions/{id}', [SalaryController::class, 'updateDeduction'])->middleware('permission:staff.salary.money')->whereNumber('id');
+    Route::delete('/salary/deductions/{id}', [SalaryController::class, 'destroyDeduction'])->middleware('permission:staff.salary.money')->whereNumber('id');
     // Gói 40: Lỗi 3 Chuyên — ghi
     Route::post('/violations', [ViolationController::class, 'store'])->middleware('permission:staff.violations.create');
-    Route::put('/violations/{id}', [ViolationController::class, 'update'])->middleware('permission:staff.violations.edit');
-    Route::delete('/violations/{id}', [ViolationController::class, 'destroy'])->middleware('permission:staff.violations.delete');
+    Route::put('/violations/{id}', [ViolationController::class, 'update'])->middleware('permission:staff.violations.edit')->whereNumber('id');
+    Route::delete('/violations/{id}', [ViolationController::class, 'destroy'])->middleware('permission:staff.violations.delete')->whereNumber('id');
 
     // Gói 35: Chấm công — ghi
     Route::post('/work-shifts/reorder', [WorkShiftController::class, 'reorder'])->middleware('permission:attendance.shifts.edit');
-    Route::apiResource('work-shifts', WorkShiftController::class)->only(['store', 'update', 'destroy'])->parameters(['work-shifts' => 'id'])->middleware('permission:attendance.shifts.edit');
+    Route::apiResource('work-shifts', WorkShiftController::class)->only(['store', 'update', 'destroy'])->parameters(['work-shifts' => 'id'])->middleware('permission:attendance.shifts.edit')->whereNumber('id');
     Route::post('/work-schedules/assign', [WorkScheduleController::class, 'assign'])->middleware('permission:attendance.schedules.edit');
     Route::post('/work-schedules/batch-save', [WorkScheduleController::class, 'batchSave'])->middleware('permission:attendance.schedules.edit'); // Gói 42: lưu hàng loạt các ô nháp của 1 CN
-    Route::delete('/work-schedules/{id}', [WorkScheduleController::class, 'destroy'])->middleware('permission:attendance.schedules.edit');
+    Route::delete('/work-schedules/{id}', [WorkScheduleController::class, 'destroy'])->middleware('permission:attendance.schedules.edit')->whereNumber('id');
     Route::post('/work-shift-capacities', [WorkScheduleController::class, 'saveCapacity'])->middleware('permission:attendance.shifts.edit'); // Gói 37
     Route::put('/schedule-notes', [WorkScheduleController::class, 'saveNote'])->middleware('permission:attendance.notes.edit'); // Gói 37
-    Route::post('/leave-requests/{id}/approve', [LeaveRequestController::class, 'approve'])->middleware('permission:attendance.leaves.approve');
-    Route::post('/leave-requests/{id}/reject', [LeaveRequestController::class, 'reject'])->middleware('permission:attendance.leaves.approve');
+    Route::post('/leave-requests/{id}/approve', [LeaveRequestController::class, 'approve'])->middleware('permission:attendance.leaves.approve')->whereNumber('id');
+    Route::post('/leave-requests/{id}/reject', [LeaveRequestController::class, 'reject'])->middleware('permission:attendance.leaves.approve')->whereNumber('id');
     // Gói 46: xin nghỉ theo ca — quản lý tạo trực tiếp / duyệt (tự gỡ ca) / từ chối
     // (người tạo thay cũng là người duyệt — gác bằng khóa approve của lá leaves).
     Route::post('/shift-leaves', [ShiftLeaveController::class, 'managerStore'])->middleware('permission:attendance.leaves.approve');
-    Route::post('/shift-leaves/{id}/approve', [ShiftLeaveController::class, 'approve'])->middleware('permission:attendance.leaves.approve');
+    Route::post('/shift-leaves/{id}/approve', [ShiftLeaveController::class, 'approve'])->middleware('permission:attendance.leaves.approve')->whereNumber('id');
     // Audit 2026-10-23 A3-7: admin sửa giờ vào/ra kèm bảng vết sửa (attendance_edits)
-    Route::patch('/attendances/{id}/times', [AttendanceController::class, 'updateTimes'])->middleware('permission:attendance.grid.edit');
+    Route::patch('/attendances/{id}/times', [AttendanceController::class, 'updateTimes'])->middleware('permission:attendance.grid.edit')->whereNumber('id');
     // Spec nhập giờ từ lưới tuần (2026-10-31): tạo mới giờ cho ô trống trên lưới
     Route::post('/attendances/manual', [AttendanceController::class, 'storeManual'])->middleware('permission:attendance.grid.edit');
-    Route::post('/shift-leaves/{id}/reject', [ShiftLeaveController::class, 'reject'])->middleware('permission:attendance.leaves.approve');
+    Route::post('/shift-leaves/{id}/reject', [ShiftLeaveController::class, 'reject'])->middleware('permission:attendance.leaves.approve')->whereNumber('id');
     // Spec P4-B5: quản lý duyệt/từ chối đổi ca
     Route::get('/shift-swaps', [ShiftSwapController::class, 'index'])->middleware('permission:attendance.leaves.view');
-    Route::post('/shift-swaps/{id}/approve', [ShiftSwapController::class, 'approve'])->middleware('permission:attendance.leaves.approve');
-    Route::post('/shift-swaps/{id}/reject', [ShiftSwapController::class, 'reject'])->middleware('permission:attendance.leaves.approve');
-    Route::post('/shift-registrations/{id}/approve', [ShiftRegistrationController::class, 'approve'])->middleware('permission:attendance.registrations.approve'); // B2
-    Route::post('/shift-registrations/{id}/reject', [ShiftRegistrationController::class, 'reject'])->middleware('permission:attendance.registrations.approve'); // B2
-    Route::post('/shift-registrations/{id}/approve-and-assign', [ShiftRegistrationController::class, 'approveAndAssign'])->middleware('permission:attendance.registrations.approve'); // Gói 41: duyệt + tự xếp ca trên bảng Xếp ca
+    Route::post('/shift-swaps/{id}/approve', [ShiftSwapController::class, 'approve'])->middleware('permission:attendance.leaves.approve')->whereNumber('id');
+    Route::post('/shift-swaps/{id}/reject', [ShiftSwapController::class, 'reject'])->middleware('permission:attendance.leaves.approve')->whereNumber('id');
+    Route::post('/shift-registrations/{id}/approve', [ShiftRegistrationController::class, 'approve'])->middleware('permission:attendance.registrations.approve')->whereNumber('id'); // B2
+    Route::post('/shift-registrations/{id}/reject', [ShiftRegistrationController::class, 'reject'])->middleware('permission:attendance.registrations.approve')->whereNumber('id'); // B2
+    Route::post('/shift-registrations/{id}/approve-and-assign', [ShiftRegistrationController::class, 'approveAndAssign'])->middleware('permission:attendance.registrations.approve')->whereNumber('id'); // Gói 41: duyệt + tự xếp ca trên bảng Xếp ca
     // Tạo lại mã QR chấm công: spec chỉ liệt kê attendance.qr.view — hành động
     // quản trị thuộc miền chấm công nên gác bằng attendance.shifts.edit.
-    Route::post('/branches/{id}/attendance-qr/regenerate', [AttendanceQrController::class, 'regenerate'])->middleware('permission:attendance.shifts.edit');
+    Route::post('/branches/{id}/attendance-qr/regenerate', [AttendanceQrController::class, 'regenerate'])->middleware('permission:attendance.shifts.edit')->whereNumber('id');
 });
 
 // Gói 6: API public cho Zalo Mini App (không cần đăng nhập, định danh bằng SĐT)
@@ -833,8 +874,8 @@ Route::prefix('online')->group(function () {
     Route::post('/group-orders', [GroupOrderController::class, 'store'])->middleware('throttle:60,1');
     Route::get('/group-orders/{code}', [GroupOrderController::class, 'show'])->middleware('throttle:online-read');
     Route::post('/group-orders/{code}/items', [GroupOrderController::class, 'addItem'])->middleware('throttle:60,1');
-    Route::patch('/group-orders/{code}/items/{id}', [GroupOrderController::class, 'updateItem'])->middleware('throttle:60,1');
-    Route::delete('/group-orders/{code}/items/{id}', [GroupOrderController::class, 'removeItem'])->middleware('throttle:60,1');
+    Route::patch('/group-orders/{code}/items/{id}', [GroupOrderController::class, 'updateItem'])->middleware('throttle:60,1')->whereNumber('id');
+    Route::delete('/group-orders/{code}/items/{id}', [GroupOrderController::class, 'removeItem'])->middleware('throttle:60,1')->whereNumber('id');
     Route::post('/group-orders/{code}/checkout', [GroupOrderController::class, 'checkout'])->middleware('throttle:60,1');
     // Gói 11: khách quét QR tích điểm để gán TV vào đơn POS (public, xác thực bằng token QR)
     Route::post('/orders/{code}/claim', [OnlineOrderController::class, 'claim'])->middleware('throttle:60,1');
@@ -861,8 +902,8 @@ Route::prefix('online')->group(function () {
     // Gói 49: sổ địa chỉ giao hàng (public, xác thực customer_id)
     Route::get('/addresses', [CustomerAddressController::class, 'index'])->middleware('throttle:online-read');
     Route::post('/addresses', [CustomerAddressController::class, 'store'])->middleware('throttle:60,1');
-    Route::patch('/addresses/{id}', [CustomerAddressController::class, 'update'])->middleware('throttle:60,1');
-    Route::delete('/addresses/{id}', [CustomerAddressController::class, 'destroy'])->middleware('throttle:60,1');
+    Route::patch('/addresses/{id}', [CustomerAddressController::class, 'update'])->middleware('throttle:60,1')->whereNumber('id');
+    Route::delete('/addresses/{id}', [CustomerAddressController::class, 'destroy'])->middleware('throttle:60,1')->whereNumber('id');
     Route::post('/promotions/eligible', [OnlineOrderController::class, 'eligiblePromotions'])->middleware('throttle:online-read')->middleware('throttle:60,1');
     Route::post('/voucher/validate', [OnlineOrderController::class, 'validateVoucher'])->middleware('throttle:30,1'); // Audit 2026-10-21 🟠8
     // Loyalty 2.0: Cửa hàng điểm + lịch sử điểm (định danh Spec 3 trong controller)
@@ -882,14 +923,24 @@ Route::prefix('online')->group(function () {
     // Spec P4-P5: định danh user Zalo phía server (đổi token qua graph.zalo.me + appsecret_proof)
     Route::post('/zalo/auth', [ZaloAuthController::class, 'auth'])
         ->middleware('throttle:60,1');
+    // Vá khẩn 22/12/2026 (chính sách Zalo 6.5): liên kết SĐT Zalo với tài
+    // khoản có sẵn CHỈ sau đăng nhập thành công (phiên token trong controller).
+    Route::post('/customer/link-account', [ZaloAuthController::class, 'linkAccount'])
+        ->middleware('throttle:10,1');
     Route::post('/customer/password/set', [CustomerPasswordController::class, 'set'])->middleware('throttle:30,1');
     Route::patch('/customer/password/change', [CustomerPasswordController::class, 'change'])->middleware('throttle:30,1');
     Route::post('/customer/password/counter-set', [CustomerPasswordController::class, 'counterSet'])->middleware('throttle:5,1');
-    Route::post('/customer/session/code-login', [CustomerSessionController::class, 'codeLogin'])->middleware('throttle:30,1');
+    // Đợt 3 (2026-12-12): ĐÃ GỠ POST /customer/session/code-login — mã TV không còn là chứng thực.
     Route::post('/customer/session/logout', [CustomerSessionController::class, 'logout'])->middleware('throttle:30,1');
     Route::patch('/customer/profile/email', [CustomerSessionController::class, 'updateEmail'])->middleware('throttle:30,1');
     // Spec Quan tâm OA trong app 2026-11-12: đồng bộ trạng thái follow OA về server (khách từ phiên).
     Route::post('/customer/oa-follow', [CustomerSessionController::class, 'updateOaFollow'])->middleware('throttle:30,1');
+    // Đợt 3 mục B (NĐ13): công tắc tiếp thị B + xác nhận lần đầu của
+    // khách pos_verbal + xem dữ kiện của chính mình (phiên token).
+    Route::patch('/customer/consent/marketing', [CustomerPrivacyController::class, 'updateMarketing'])->middleware('throttle:30,1');
+    Route::post('/customer/consent/confirm', [CustomerPrivacyController::class, 'confirm'])->middleware('throttle:30,1');
+    Route::get('/customer/privacy', [CustomerPrivacyController::class, 'privacy'])->middleware('throttle:online-read');
+    Route::post('/customer/privacy-requests', [CustomerPrivacyController::class, 'createRequest'])->middleware('throttle:30,1');
     Route::post('/orders', [OnlineOrderController::class, 'store'])->middleware('throttle:60,1');
     Route::get('/orders/{code}', [OnlineOrderController::class, 'track'])->middleware('throttle:online-read');
     Route::post('/orders/{code}/transfer-mark', [OnlineOrderController::class, 'transferMark'])->middleware('throttle:order-action'); // Gói vá sau vòng S Mục 4 (2026-11-12): nút "Đã chuyển khoản" mới — CHỈ ghi mốc customer_notified_at, không đổi trạng thái thanh toán
@@ -905,4 +956,11 @@ Route::post('/webhooks/delivery/{provider}', [DeliveryWebhookController::class, 
 // SPEC-01: notify từ Zalo Checkout SDK (Zalo server gọi trực tiếp, không qua Mini App)
 // Đặt ngoài group 'online' để URL là /api/payment/notify (khớp MANIFEST)
 Route::post('/payment/notify', [PaymentController::class, 'notify'])
+    ->middleware('throttle:120,1');
+
+// Webhook quyền riêng tư Zalo Mini App (khai khi gửi xét duyệt 2026-12-17):
+// Zalo gọi khi user rút đồng ý/xóa dữ liệu; GET để kiểm tra URL sống.
+Route::get('/webhooks/zalo/privacy', [ZaloPrivacyWebhookController::class, 'ping'])
+    ->middleware('throttle:120,1');
+Route::post('/webhooks/zalo/privacy', [ZaloPrivacyWebhookController::class, 'handle'])
     ->middleware('throttle:120,1');

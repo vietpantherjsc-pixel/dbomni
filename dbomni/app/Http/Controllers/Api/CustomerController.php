@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\MembershipTier;
 use App\Models\PointTransaction;
+use App\Services\ConsentRecorder;
 use App\Support\ApprovalActor;
+use App\Support\CredentialLock;
 use App\Support\ManualPointSources;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,7 +38,7 @@ class CustomerController extends Controller
             ->where('payment_status', 'paid')
             ->where('status', 'completed')
             ->groupBy('customer_id')
-            ->selectRaw("customer_id, SUM(total_amount - CASE WHEN online_channel = 'zalo' THEN shipping_fee ELSE 0 END) as spent")
+            ->selectRaw("customer_id, SUM(total_amount - CASE WHEN online_channel = 'zalo' OR (online_channel = 'pos' AND order_type = 'delivery') THEN shipping_fee ELSE 0 END) as spent")
             ->pluck('spent', 'customer_id')
             ->map(fn($v) => (float) $v)
             ->all();
@@ -53,6 +55,13 @@ class CustomerController extends Controller
                   ->orWhere('name', 'like', "%{$s}%")
                   ->orWhere('member_code', 'like', "%{$s}%");
             });
+        }
+
+        // Spec CP-11 (2026-11-25, mục 2.6): lọc theo nguồn chuyển kênh
+        // (acq_source) — bề mặt đo tối thiểu của đợt: đếm/đối chiếu tập
+        // khách bao bì kéo về (SRCBAOBI).
+        if ($request->filled('acq_source')) {
+            $query->where('acq_source', $request->query('acq_source'));
         }
 
         $perPage = (int) $request->query('per_page', 20);
@@ -96,6 +105,8 @@ class CustomerController extends Controller
         // Loyalty 2.0: kèm lô điểm còn hạn + lịch sử hạng + coupon ví đang hiệu
         // lực (để Admin xem và thu hồi khi cần) trong cùng response chi tiết.
         $data = $customer->toArray();
+        // Đợt 4 mục A: hiện trạng khóa mật khẩu lũy tiến cho trang chi tiết.
+        $data['credential_locks'] = ['password' => CredentialLock::status($customer, 'password')];
         $data['total_spent'] = $this->spentByGoods([$id])[$id] ?? 0.0; // Lát 1b: cơ số tiền hàng
         $data['point_lots'] = \App\Models\PointLot::where('customer_id', $id)
             ->where('points_remaining', '>', 0)
@@ -115,6 +126,22 @@ class CustomerController extends Controller
         return response()->json(['success' => true, 'data' => $data]);
     }
 
+    // Đợt 4 mục A: Admin mở khóa tay khóa mật khẩu lũy tiến của khách —
+    // xóa cả bộ đếm lẫn bậc leo thang, ghi vết người mở vào log. Gác lá
+    // customers.list.edit ở route.
+    public function unlockCredentials(Request $request, int $id): JsonResponse
+    {
+        $customer = Customer::findOrFail($id);
+        [$actorUserId, $actorEmployeeId] = ApprovalActor::ids($request->user());
+        $actor = $actorUserId ? 'user:' . $actorUserId : 'employee:' . $actorEmployeeId;
+        CredentialLock::unlock($customer, 'password', $actor);
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã mở khóa đăng nhập cho khách hàng.',
+            'data' => ['credential_locks' => ['password' => CredentialLock::status($customer, 'password')]],
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -122,17 +149,30 @@ class CustomerController extends Controller
             'phone' => 'required|string|max:20|unique:customers,phone',
             'birthday' => 'nullable|date',
             'note' => 'nullable|string|max:255',
+            // Đợt 3 mục B (Đ-2): ô cam kết khách đã đồng ý miệng cho mục
+            // đích A — bắt buộc để sinh hồ sơ tạo tay; B luôn tắt.
+            'verbal_consent' => 'nullable|boolean',
         ], [
             // Delta form sửa khách (2026-11-07): câu lỗi trùng SĐT tiếng Việt
             // thay cho mặc định tiếng Anh của Laravel.
             'phone.unique' => 'Số điện thoại này đã thuộc về một khách khác.',
         ]);
 
-        $customer = DB::transaction(function () use ($validated) {
+        if (empty($validated['verbal_consent'])) {
+            return response()->json([
+                'success' => false,
+                'code' => 'verbal_consent_required',
+                'message' => 'Cần tích cam kết khách đã đồng ý miệng cho Daybreak xử lý dữ liệu cá nhân (mục đích thành viên) mới tạo được hồ sơ khách.',
+            ], 422);
+        }
+        // Actor từ phiên nhân viên/Admin — client không khai được.
+        [$actorUserId, $actorEmployeeId] = ApprovalActor::ids($request->user());
+
+        $customer = DB::transaction(function () use ($validated, $actorUserId, $actorEmployeeId) {
             $tier = MembershipTier::where('is_default', true)->first()
                 ?? MembershipTier::orderBy('sort_order')->first();
 
-            return Customer::create([
+            $created = Customer::create([
                 'member_code' => $this->generateMemberCode(),
                 'name' => $validated['name'],
                 'phone' => $validated['phone'],
@@ -140,6 +180,8 @@ class CustomerController extends Controller
                 'membership_tier_id' => $tier?->id,
                 'note' => $validated['note'] ?? null,
             ]);
+            ConsentRecorder::grantMembership($created, 'pos_verbal', null, $actorUserId, $actorEmployeeId);
+            return $created;
         });
 
         return response()->json([

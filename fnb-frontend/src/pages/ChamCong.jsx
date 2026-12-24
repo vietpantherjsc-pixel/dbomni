@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import axios from 'axios';
 import { fmtDate, fmtTime } from '../utils/format';
 import { API } from '../utils/api'; // Gói 37e: API tương đối — chạy được trên điện thoại (IP LAN)
@@ -24,31 +25,31 @@ const GREEN = '#157f3d';
 
 const CSS = `
 .cc-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;}
-.cc-hd{background:${NAVY};color:#fff;padding:16px 16px 20px;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.cc-hd{background:${NAVY};color:#fff;padding:16px 16px 20px;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .cc-name{font-size:17px;font-weight:800;}
 .cc-branch{font-size:13px;opacity:.75;margin-top:2px;}
 .cc-title{font-size:19px;font-weight:800;margin-top:12px;}
 .cc-body{padding:14px 16px 90px;}
-.cc-card{background:#fff;border-radius:14px;padding:16px;margin-top:12px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.cc-card{background:#fff;border-radius:2px;padding:16px;margin-top:12px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .cc-status-dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:8px;}
-.cc-big{min-height:60px;border-radius:14px;font-size:16px;font-weight:800;color:#fff;flex:1;display:flex;align-items:center;justify-content:center;min-width:44px;transition:transform .1s,opacity .15s;}
+.cc-big{min-height:60px;border-radius:2px;font-size:16px;font-weight:800;color:#fff;flex:1;display:flex;align-items:center;justify-content:center;min-width:44px;transition:transform .1s,opacity .15s;}
 .cc-big:active{transform:scale(.97);}
 .cc-big:disabled{opacity:.35;}
-.cc-msg{margin-top:12px;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;}
+.cc-msg{margin-top:12px;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;}
 .cc-msg.ok{background:#eef7ef;border:1px solid #c9e5cd;color:#14602f;}
 .cc-msg.err{background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
 .cc-tabs{display:flex;gap:8px;margin-top:14px;}
-.cc-tab{flex:1;min-height:48px;border-radius:12px;background:#fff;border:1.5px solid #e8e9ee;font-size:14px;font-weight:700;color:#6b7280;}
-.cc-tab.on{border-color:${NAVY};color:${NAVY};background:rgba(36,48,94,.06);}
+.cc-tab{flex:1;min-height:48px;border-radius:2px;background:#fff;border:1.5px solid #e8e9ee;font-size:14px;font-weight:700;color:#6b7280;}
+.cc-tab.on{border-color:${NAVY};color:#fff;background:${NAVY};box-shadow:inset 0 -3px 0 #F5A623;}
 .cc-hist-row{display:flex;align-items:center;justify-content:space-between;padding:12px 2px;border-bottom:1px solid #f0f1f5;min-height:48px;}
 .cc-hist-row:last-child{border-bottom:none;}
-.cc-field{width:100%;min-height:48px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:8px;}
+.cc-field{width:100%;min-height:48px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:8px;}
 .cc-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
-.cc-btn{min-height:50px;border-radius:12px;font-size:15px;font-weight:800;background:${NAVY};color:#fff;width:100%;}
+.cc-btn{min-height:50px;border-radius:2px;font-size:15px;font-weight:800;background:${NAVY};color:#fff;width:100%;}
 .cc-btn:disabled{opacity:.4;}
 .cc-pin{font-size:32px;font-weight:800;letter-spacing:12px;text-align:center;min-height:64px;}
-.cc-req{border:1px solid #e8e9ee;border-radius:12px;padding:12px;margin-top:10px;font-size:14px;}
-.cc-badge{display:inline-block;font-size:11.5px;font-weight:800;padding:4px 10px;border-radius:999px;margin-top:6px;}
+.cc-req{border:1px solid #e8e9ee;border-radius:2px;padding:12px;margin-top:10px;font-size:14px;}
+.cc-badge{display:inline-block;font-size:11.5px;font-weight:800;padding:4px 10px;border-radius:2px;margin-top:6px;}
 .cc-out{background:none;border:none;color:#6b7280;font-size:13.5px;font-weight:700;margin-top:18px;width:100%;min-height:44px;}
 .cc-link{background:none;border:none;color:${NAVY};font-size:14.5px;font-weight:800;padding:14px;width:100%;min-height:44px;text-align:center;}
 `;
@@ -289,8 +290,8 @@ export default function ChamCong() {
         <div className="cc-body" style={{ paddingTop: 40 }}>
           {/* Gói 68: nút về Hub ở màn hình nhập PIN */}
           <button onClick={goHub} aria-label="Quay lại hub"
-            style={{ background: '#eef0f6', border: 'none', color: NAVY, fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 10, minHeight: 44, marginBottom: 12 }}>‹ Hub</button>
-          <div className="cc-hd" style={{ borderRadius: 12 }}>
+            style={{ background: '#eef0f6', border: 'none', color: NAVY, fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 2, minHeight: 44, marginBottom: 12 }}>‹ Quay lại</button>
+          <div className="cc-hd" style={{ borderRadius: 2 }}>
             <div className="cc-title">Chấm công nhân viên</div>
             <div className="cc-branch">Quét QR tại quán để mở trang này</div>
           </div>
@@ -319,14 +320,7 @@ export default function ChamCong() {
 
       {token && (
         <React.Fragment>
-          <header className="cc-hd">
-            {/* Gói 68: nút về Hub ở header chính, nằm trong flow (không absolute) */}
-            <button onClick={goHub} aria-label="Quay lại hub"
-              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 10, minHeight: 44, marginBottom: 8 }}>‹ Hub</button>
-            <div className="cc-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-            <div className="cc-branch">{(sessionMode && staffBranchName(sess)) || (emp && emp.branch_name) || 'Chi nhánh'}</div>
-            <div className="cc-title">Chấm công</div>
-          </header>
+          <HubHeader icon="🕐" title="Chấm công" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={(sessionMode && staffBranchName(sess)) || (emp && emp.branch_name) || ''} onBack={goHub} />
 
           <div className="cc-body">
             <div className="cc-tabs">
@@ -341,7 +335,7 @@ export default function ChamCong() {
                 {todayErr && (
                   <div style={{ color: '#b42318', fontSize: 13, marginBottom: 8 }}>
                     ⚠ Không tải được trạng thái hôm nay — thông tin dưới đây có thể chưa đúng.
-                    <button onClick={() => loadToday(token)} style={{ marginLeft: 8, minHeight: 36, padding: '0 12px', borderRadius: 10, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
+                    <button onClick={() => loadToday(token)} style={{ marginLeft: 8, minHeight: 36, padding: '0 12px', borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
                   </div>
                 )}
                 {today && today.check_in ? (

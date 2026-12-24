@@ -162,6 +162,14 @@ class TransactionController extends Controller
         $branchId = $isEmployee
             ? $this->resolveEmployeeBranch($actor, $v['branch_id'] ?? null)
             : ($v['branch_id'] ?? null);
+        // Cách ly CN phiên (2026-12-19): NV không gắn phiếu vào quỹ của
+        // chi nhánh khác (quỹ chung branch_id null vẫn dùng được).
+        if ($isEmployee && !empty($v['account_id'])) {
+            $accBranch = \App\Models\Account::where('id', $v['account_id'])->value('branch_id');
+            if ($accBranch !== null && (int) $accBranch !== (int) $branchId) {
+                return response()->json(['success' => false, 'message' => 'Quỹ đã chọn không thuộc chi nhánh của phiên đăng nhập.'], 422);
+            }
+        }
         // Gói chặn tự duyệt (2026-11-06): ghi vết người tạo CẢ 2 phía qua
         // ApprovalActor — phía NV nay có cột riêng created_by_employee_id
         // (migration 000100); trước đây NV tạo ghi null nên không có dữ kiện.
@@ -274,11 +282,11 @@ class TransactionController extends Controller
         $tx = $this->resolveTransaction($id);
         if (!$tx) return response()->json(['success' => false, 'message' => 'Không tìm thấy phiếu.'], 404);
         if ($deny = $this->denyTransactionBranch($request, $tx->branch_id)) return $deny;
-        // Gói 27: phiếu tự sinh giữ lại để đối soát với kho — không cho xóa.
+        // Gói 27: phiếu tự sinh giữ lại để đối soát với nguồn gốc — không cho xóa.
         if ($tx->isAuto()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Phiếu tự động từ nhập kho không được xóa. Muốn điều chỉnh, hãy xử lý phiếu nhập kho gốc.',
+                'message' => 'Phiếu tự động của hệ thống không được xóa. Muốn điều chỉnh, hãy xử lý khoản chi tại ca gốc.',
             ], 422);
         }
         // Gói 29: phiếu đã có thanh toán trừ dần — không cho xóa để giữ lịch sử công nợ.

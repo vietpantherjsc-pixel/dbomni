@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\MembershipTier;
 use App\Models\Setting;
 use App\Support\ConfigChangeLogger; // N-5: log đổi ngưỡng hạng + giá trị điểm
+use App\Support\CatalogCache; // Spec bìa-theo-hạng §MY: đổi hạng (gồm bìa Ban Mai) phải xóa đệm shop-info ngay
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -195,6 +196,7 @@ class MembershipTierController extends Controller
             'earn_multiplier' => 'nullable|numeric|min:0|max:100',
             'points_discount_pct' => 'nullable|integer|min:0|max:100',
             'benefits' => 'nullable|array',
+            'cover_url' => 'nullable|string|max:500', // Spec bìa-theo-hạng 2026-12-02
             'is_default' => 'nullable|boolean',
             'sort_order' => 'nullable|integer|min:0',
         ]);
@@ -216,6 +218,7 @@ class MembershipTierController extends Controller
             'earn_points' => $validated['earn_points'] ?? null,
             'earn_multiplier' => $validated['earn_multiplier'] ?? null,
         ], $actorId, $actorType, $actorName);
+        CatalogCache::bump(); // Đệm shop-info chứa bìa hạng mặc định (khách chưa đăng nhập) — vô hiệu ngay khi lưu hạng.
         return response()->json(['success' => true, 'data' => $tier], 201);
     }
 
@@ -233,6 +236,7 @@ class MembershipTierController extends Controller
             'earn_multiplier' => 'nullable|numeric|min:0|max:100',
             'points_discount_pct' => 'nullable|integer|min:0|max:100',
             'benefits' => 'nullable|array',
+            'cover_url' => 'nullable|string|max:500', // Spec bìa-theo-hạng 2026-12-02
             'is_default' => 'nullable|boolean',
             'sort_order' => 'nullable|integer|min:0',
         ]);
@@ -248,6 +252,7 @@ class MembershipTierController extends Controller
         ConfigChangeLogger::logFields('membership_tier', 'membership_tier', (int) $tier->id, $tier->name, $old,
             array_intersect_key($validated, array_flip(['min_total_spent', 'min_spent_window', 'keep_spent_window', 'earn_per_amount', 'earn_points', 'earn_multiplier'])),
             $actorId, $actorType, $actorName);
+        CatalogCache::bump(); // Đệm shop-info chứa bìa hạng mặc định (khách chưa đăng nhập) — vô hiệu ngay khi lưu hạng.
         return response()->json(['success' => true, 'data' => $tier]);
     }
 
@@ -258,6 +263,7 @@ class MembershipTierController extends Controller
             return response()->json(['success' => false, 'message' => 'Hạng đang có thành viên, không thể xóa.'], 400);
         }
         $tier->delete();
+        CatalogCache::bump(); // Đệm shop-info chứa bìa hạng mặc định (khách chưa đăng nhập) — vô hiệu ngay khi lưu hạng.
         return response()->json(['success' => true, 'message' => 'Đã xóa hạng']);
     }
 

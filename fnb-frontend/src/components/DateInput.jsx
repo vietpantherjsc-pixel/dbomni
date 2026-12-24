@@ -154,20 +154,20 @@ export default function DateInput({ value, onChange, className, placeholder, min
       />
       <button type="button" aria-label="Mở lịch chọn ngày" aria-expanded={open} disabled={disabled}
         onMouseDown={(e) => e.preventDefault()} onClick={toggleCalendar}
-        style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', width: 40, height: 40, border: 0, borderRadius: 8, background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#24305E' }}>
+        style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', width: 40, height: 40, border: 0, borderRadius: 2, background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#24305E' }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v4" /><path d="M16 2v4" /><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18" /></svg>
       </button>
       {open && (
         <div onMouseDown={(e) => e.preventDefault()}
-          style={{ position: 'absolute', top: 'calc(100% + 6px)', ...(alignRight ? { right: 0 } : { left: 0 }), width: 292, maxWidth: 'calc(100vw - 16px)', background: '#fff', border: '1px solid #E4E8F0', borderRadius: 12, padding: 10, boxShadow: '0 10px 28px rgba(36,48,94,.14)', zIndex: 70, boxSizing: 'border-box' }}>
+          style={{ position: 'absolute', top: 'calc(100% + 6px)', ...(alignRight ? { right: 0 } : { left: 0 }), width: 292, maxWidth: 'calc(100vw - 16px)', background: '#fff', border: '1px solid #E4E8F0', borderRadius: 2, padding: 10, boxShadow: '0 10px 28px rgba(36,48,94,.14)', zIndex: 70, boxSizing: 'border-box' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <button type="button" aria-label="Tháng trước" disabled={prevDisabled}
               onClick={() => setView((v) => { const d = new Date(v.year, v.month - 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
-              style={{ width: 36, height: 36, border: 0, borderRadius: 8, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: prevDisabled ? 'not-allowed' : 'pointer', opacity: prevDisabled ? 0.35 : 1 }}>‹</button>
+              style={{ width: 36, height: 36, border: 0, borderRadius: 2, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: prevDisabled ? 'not-allowed' : 'pointer', opacity: prevDisabled ? 0.35 : 1 }}>‹</button>
             <div style={{ fontSize: 14, fontWeight: 800, color: '#24305E' }}>Tháng {view.month + 1} · {view.year}</div>
             <button type="button" aria-label="Tháng sau" disabled={nextDisabled}
               onClick={() => setView((v) => { const d = new Date(v.year, v.month + 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
-              style={{ width: 36, height: 36, border: 0, borderRadius: 8, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: nextDisabled ? 'not-allowed' : 'pointer', opacity: nextDisabled ? 0.35 : 1 }}>›</button>
+              style={{ width: 36, height: 36, border: 0, borderRadius: 2, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: nextDisabled ? 'not-allowed' : 'pointer', opacity: nextDisabled ? 0.35 : 1 }}>›</button>
           </div>
           <CalGrid view={view} selected={selectedDate} minDate={minDate} maxDate={maxDate} onPick={pickDay} />
         </div>
@@ -208,7 +208,7 @@ function CalGrid({ view, selected, minDate, maxDate, onPick }) {
           const isSel = !!selected && d.getTime() === selected.getTime();
           return (
             <button key={d.toISOString()} type="button" disabled={disabled} onClick={() => onPick(d)}
-              style={{ position: 'relative', height: 36, border: 0, borderRadius: 8, fontSize: 13, fontWeight: isToday || isSel ? 700 : 400, background: isSel ? '#24305E' : 'transparent', color: isSel ? '#fff' : (!inMonth || disabled ? '#C3CADB' : (isToday ? '#24305E' : '#23283B')), cursor: disabled ? 'not-allowed' : 'pointer' }}>
+              style={{ position: 'relative', height: 36, border: 0, borderRadius: 2, fontSize: 13, fontWeight: isToday || isSel ? 700 : 400, background: isSel ? '#24305E' : 'transparent', color: isSel ? '#fff' : (!inMonth || disabled ? '#C3CADB' : (isToday ? '#24305E' : '#23283B')), cursor: disabled ? 'not-allowed' : 'pointer' }}>
               {d.getDate()}
               {isToday && <span style={{ position: 'absolute', left: '50%', bottom: 3, transform: 'translateX(-50%)', width: 5, height: 5, borderRadius: '50%', background: isSel ? '#fff' : '#F5A623' }} />}
             </button>

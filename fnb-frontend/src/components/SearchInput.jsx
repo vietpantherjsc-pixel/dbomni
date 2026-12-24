@@ -12,8 +12,16 @@ import React from 'react';
 // tử flex/full-width. ref được forward vào <input> (POS dùng F3 focus).
 const SearchInput = React.forwardRef(function SearchInput({ onSearch, wrapperStyle, wrapperClassName, iconColor, onKeyDown, style, ...inputProps }, ref) {
   const run = () => { if (onSearch) onSearch(inputProps.value); };
+  // Chuẩn lớp dùng chung (2026-11-25): nơi gọi KHÔNG truyền className lẫn
+  // style thì ô tự mang chuẩn .m-input của hệ matcha (cao 40px · viền mảnh ·
+  // bo 2px · focus navy) — tránh ô trần của trình duyệt (viền đen dày, cao
+  // lệch hàng với select bên cạnh). Nơi gọi có className/style riêng (POS,
+  // Hub, thanh lọc ghép) giữ nguyên không đổi.
+  const bare = !inputProps.className && !style;
+  if (bare && !inputProps.className) inputProps.className = 'm-input';
+  const wrapStyle = bare && !wrapperStyle ? { width: '100%' } : wrapperStyle;
   return (
-    <span className={wrapperClassName} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', ...wrapperStyle }}>
+    <span className={wrapperClassName} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', ...wrapStyle }}>
       <input
         {...inputProps}
         ref={ref}

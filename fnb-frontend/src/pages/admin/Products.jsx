@@ -7,6 +7,7 @@ import { fmtPrice, getDecimals } from '../../utils/number';
 import { unitsFor, factorOf, trimNum, convertDisplay, lineFromServer, emptyLine, lineToPayload } from '../../utils/recipeUnits'; // Spec định mức đơn vị quy đổi (2026-11-05)
 import { useBranch } from '../../contexts/BranchContext'; // Gói 25: badge ẩn/hiện theo CN
 import { useAuth } from '../../contexts/AuthContext'; // Gói 33: phân quyền bulk
+import { useNavigate } from 'react-router-dom'; // Gói kênh bán Mục 4.2: chip ngữ cảnh bấm sang trang Thực đơn / Hiện-Ẩn CN
 
 const BASE = import.meta.env.VITE_API_BASE || '/api';
 const COLOR_PRESETS = ['#24305E', '#2F3E2E', '#00B14F', '#E8830C', '#C0392B', '#6C3FA3', '#D6336C', '#0EA5E9', '#78716C', '#1F2937'];
@@ -40,13 +41,20 @@ const initialFormState = {
     category_prices: [], // Spec kênh bán hàng: [{category: 'store'|'online'|'partner', price}] — giá chung phân loại
     recipes: [],  // [{material_id, display_qty, display_unit_name, orig_*, kind}] — spec định mức đơn vị quy đổi
     option_recipes: [], // Gói 8c: [{product_option_id, material_id, display_qty, display_unit_name, orig_*, kind}]
+    shared_option_recipes: [], // Vá 2026-12-08: dòng CHUNG của tùy chọn (chỉ xem, không gửi khi lưu)
 };
 
 // Gói 8c: cấu hình định mức theo món cho 1 nhóm per_product (VD: Size)
-// Mỗi option: nguyên liệu tăng thêm (chỉ trong định mức cơ bản) + bao bì riêng.
-const PerProductGroupConfig = ({ group, baseMaterials, materials, optionRecipes, onChange }) => {
+// Mỗi option: nguyên liệu tăng thêm (chỉ trong định mức cơ bản, sửa ở đây) +
+// bao bì DÙNG CHUNG của tùy chọn (chỉ xem — sửa ở trang Nhóm tùy chọn).
+// Vá 2026-12-08: bỏ hẳn khung sửa "bao bì theo món" (gốc bẫy trừ trùng).
+const PerProductGroupConfig = ({ group, baseMaterials, materials, optionRecipes, sharedRecipes, onChange }) => {
     const linesFor = (optionId, kind) =>
         optionRecipes.filter((l) => String(l.product_option_id) === String(optionId) && (l.kind || 'ingredient') === kind);
+
+    const sharedFor = (optionId) =>
+        (sharedRecipes || []).filter((l) => String(l.product_option_id) === String(optionId) && (l.kind || 'ingredient') === 'packaging');
+    const matName = (id) => materials.find((x) => String(x.id) === String(id))?.name || '(đã xóa)';
 
     const setLines = (optionId, kind, nl) => {
         const rest = optionRecipes.filter((l) => !(String(l.product_option_id) === String(optionId) && (l.kind || 'ingredient') === kind));
@@ -78,13 +86,18 @@ const PerProductGroupConfig = ({ group, baseMaterials, materials, optionRecipes,
                             addLabel="+ Thêm nguyên liệu"
                         />
                     )}
-                    <div className="text-xs font-semibold mt-3 mb-1" style={{ color: 'var(--m-ink-soft)' }}>Bao bì <span style={{color:'var(--m-ink-faint)'}}>(VD: Size S → 1 ly nhựa 360ml)</span></div>
-                    <BomLines
-                        lines={linesFor(o.id, 'packaging')}
-                        materials={materials}
-                        onChange={(nl) => setLines(o.id, 'packaging', nl)}
-                        addLabel="+ Thêm bao bì"
-                    />
+                    {/* Phán 2026-12-08: tùy chọn KHÔNG có dòng bao bì chung thì ẩn
+                        hẳn khối này (kể cả dòng chữ báo trống) — chỉ hiện khi thật
+                        có bao bì chung (VD các size), nhóm khác (Độ Ngọt...) gọn. */}
+                    {sharedFor(o.id).length > 0 && (<>
+                    <div className="text-xs font-semibold mt-3 mb-1" style={{ color: 'var(--m-ink-soft)' }}>Bao bì <span className="m-badge" style={{ background: '#E0E7FF', color: '#3730A3' }}>Dùng chung cho cả nhóm</span></div>
+                    {sharedFor(o.id).map((l, i) => (
+                        <div key={i} className="text-xs py-0.5" style={{ color: 'var(--m-ink-soft)' }}>
+                            {matName(l.material_id)} × {l.display_qty} {l.display_unit_name || ''}
+                        </div>
+                    ))}
+                    <p className="text-xs" style={{ color: 'var(--m-ink-faint)' }}>Chỉ xem — sửa bao bì chung tại trang Nhóm tùy chọn, nút Định mức của tùy chọn.</p>
+                    </>)}
                 </div>
             ))}
         </div>
@@ -157,7 +170,23 @@ const BomLines = ({ lines, materials, onChange, materialFilter, addLabel }) => {
     );
 };
 
+// Mục 4.1: chọn 3 trạng thái cho panel kênh bán hàng loạt
+const TriState = ({ value, onChange }) => (
+    <span className="inline-flex rounded-md overflow-hidden border" style={{ borderColor: 'var(--m-line)' }}>
+        {[['on', 'Bật'], ['off', 'Tắt'], ['keep', 'Không đổi']].map(([v, label]) => (
+            <button type="button" key={v} onClick={() => onChange(v)}
+                className="px-2.5 py-1 text-[12.5px] font-medium"
+                style={value === v
+                    ? { background: 'var(--m-primary)', color: '#fff' }
+                    : { background: '#fff', color: 'var(--m-ink-soft)' }}>
+                {label}
+            </button>
+        ))}
+    </span>
+);
+
 const Products = () => {
+    const navigate = useNavigate();
     const branchCtx = useBranch();
     const ctxBranchId = (branchCtx && branchCtx.branchId) || '0'; // Gói 25
     const { can } = useAuth();
@@ -179,6 +208,12 @@ const Products = () => {
     const [statusTab, setStatusTab] = useState('active');
 
     const [isModalOpen, setIsModalOpen] = useState(false);
+    // Gói thiết lập kênh bán (2026-12-09): Mục 3 — xem trước "Món sẽ
+    // hiện" theo form đang sửa (server tính bằng engine giá thật);
+    // Mục 4.2 — ngữ cảnh thực đơn / CN ẩn của món đang sửa.
+    const [preview, setPreview] = useState(null);
+    const [ctxMenus, setCtxMenus] = useState([]);
+    const [ctxHidden, setCtxHidden] = useState([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [tab, setTab] = useState('info');
@@ -213,6 +248,35 @@ const Products = () => {
         if (isModalOpen) formSnapshotRef.current = JSON.stringify(formData);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isModalOpen]);
+
+    // Mục 3: nạp xem trước "Món sẽ hiện" mỗi khi giá trị trong form đổi
+    // (chưa lưu) — server tính bằng engine giá thật, debounce 400ms.
+    useEffect(() => {
+        if (!isModalOpen) return undefined;
+        const t = setTimeout(async () => {
+            try {
+                const res = await axios.post(`${BASE}/products/visibility-preview`, {
+                    product_id: editingId || null,
+                    base_price: Number(formData.base_price) || 0,
+                    price_on_demand: !!formData.price_on_demand,
+                    is_active: !!formData.is_active,
+                    sell_on_pos: !!formData.sell_on_pos,
+                    sell_on_zalo: !!formData.sell_on_zalo,
+                    prices: formData.prices.map((x) => ({
+                        price_list_id: x.price_list_id,
+                        price: x.price === '' || x.price === null ? null : Number(x.price),
+                        is_active: !!x.is_active,
+                    })),
+                    category_prices: (formData.category_prices || [])
+                        .filter((x) => x.category && x.price !== '' && Number(x.price) > 0)
+                        .map((x) => ({ category: x.category, price: Number(x.price) })),
+                });
+                setPreview(res.data?.data || null);
+            } catch (e) { /* xem trước lỗi thì bỏ qua — không chặn việc lưu */ }
+        }, 400);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isModalOpen, editingId, formData.base_price, formData.price_on_demand, formData.is_active, formData.sell_on_pos, formData.sell_on_zalo, formData.prices, formData.category_prices]);
 
     // Gói 33: chọn + thao tác hàng loạt
     const [selected, setSelected] = useState({});
@@ -310,6 +374,9 @@ const Products = () => {
         });
         setEditingId(null);
         setCostPrice(null);
+        setCtxMenus([]);
+        setCtxHidden([]);
+        setPreview(null);
         setTab('info');
         setIsModalOpen(true);
     };
@@ -337,13 +404,32 @@ const Products = () => {
         if (!window.confirm(`XÓA ${selectedIds.length} mặt hàng đã chọn?\n\nMón đã xóa không khôi phục được.`)) return;
         runBulkAction('delete', {});
     };
+    // Mục 4.1: panel Bật/tắt kênh bán — mỗi kênh/cờ 3 trạng thái
+    // (Bật · Tắt · Không đổi), mặc định Không đổi để không áp nhầm.
     const openChannelsModal = () => {
-        const init = { pos: true, zalo: true };
-        priceLists.forEach((pl) => { init[pl.code] = true; });
+        const init = {};
+        priceLists.forEach((pl) => { init[pl.code] = 'keep'; });
         setBulkChannels(init);
+        setBulkFlags({ sell_on_pos: 'keep', sell_on_zalo: 'keep' });
         setBulkModal('channels');
         setBulkMenuOpen(false);
     };
+    const [bulkFlags, setBulkFlags] = useState({ sell_on_pos: 'keep', sell_on_zalo: 'keep' });
+    const applyChannelsPanel = () => {
+        const channels = {};
+        Object.entries(bulkChannels).forEach(([code, v]) => { if (v !== 'keep') channels[code] = v === 'on'; });
+        const sell_flags = {};
+        Object.entries(bulkFlags).forEach(([k, v]) => { if (v !== 'keep') sell_flags[k] = v === 'on'; });
+        if (!Object.keys(channels).length && !Object.keys(sell_flags).length) {
+            alert('Chưa chọn thay đổi nào — đặt ít nhất một kênh hoặc cờ sang Bật hoặc Tắt.');
+            return;
+        }
+        const params = { channels };
+        if (Object.keys(sell_flags).length) params.sell_flags = sell_flags;
+        runBulkAction('set_channels', params);
+    };
+    const bulkChangeCount = () => Object.values(bulkChannels).filter((v) => v !== 'keep').length
+        + Object.values(bulkFlags).filter((v) => v !== 'keep').length;
     // Màn chỉnh sửa nhanh: nạp giá trị hiện tại của các món đã chọn
     const openBulkEdit = () => {
         const rows = {};
@@ -447,8 +533,13 @@ const Products = () => {
                 // Gói 8c: định mức theo món
                 option_recipes: (p.option_recipes || [])
                     .map((x) => ({ ...lineFromServer(x, materials.find((m) => String(m.id) === String(x.material_id))), product_option_id: x.product_option_id, kind: x.kind || 'ingredient' })),
+                // Vá 2026-12-08: dòng chung của tùy chọn — trường riêng, chỉ xem
+                shared_option_recipes: (p.shared_option_recipes || [])
+                    .map((x) => ({ ...lineFromServer(x, materials.find((m) => String(m.id) === String(x.material_id))), product_option_id: x.product_option_id, kind: x.kind || 'ingredient' })),
             });
             setCostPrice(p.cost_price ?? null);
+            setCtxMenus(p.menus || []);
+            setCtxHidden(p.hidden_branches || []);
         } catch (e) {
             // fallback: dùng dữ liệu dòng
             setFormData({
@@ -483,6 +574,9 @@ const Products = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        // Mục 3.2: còn kênh POS sẽ hiện 0đ → nhắc một lần trước khi lưu (không chặn cứng)
+        const zeroCh = preview?.pos_zero_channels || [];
+        if (zeroCh.length && !window.confirm(`Món sẽ hiện 0đ trên POS ở kênh: ${zeroCh.join(', ')}.\n\nVẫn lưu?`)) return;
         setIsSubmitting(true);
         try {
             const payload = {
@@ -491,9 +585,14 @@ const Products = () => {
                 base_price: Number(formData.base_price) || 0,
                 tax_rate: formData.tax_rate === '' ? null : Number(formData.tax_rate),
                 color: formData.color || null,
-                prices: formData.prices
-                    .filter((x) => x.is_active && x.price !== '' && Number(x.price) >= 0)
-                    .map((x) => ({ price_list_id: x.price_list_id, price: Number(x.price), is_active: true })),
+                // Gói thiết lập kênh bán — Mục 1: gửi MỌI dòng kênh kèm
+                // trạng thái công tắc thật (kể cả dòng tắt / giá rỗng) để
+                // server ghi đúng is_active xuống DB; giá rỗng = giữ giá cũ.
+                prices: formData.prices.map((x) => ({
+                    price_list_id: x.price_list_id,
+                    price: x.price === '' || x.price === null ? null : Number(x.price),
+                    is_active: !!x.is_active,
+                })),
                 // Spec kênh bán hàng: giá chung theo phân loại
                 category_prices: (formData.category_prices || [])
                     .filter((x) => x.category && x.price !== '' && Number(x.price) >= 0)
@@ -602,8 +701,8 @@ const Products = () => {
         const selProducts = selectedIds.map((id) => products.find((p) => p.id === id)).filter(Boolean);
         return (
             <AdminLayout>
-                <div className="p-6 max-w-[1200px] mx-auto">
-                    <button onClick={() => setBulkEdit(false)} className="text-[13px] font-semibold hover:underline mb-2" style={{ color: 'var(--m-primary)' }}>
+                <div className="p-6 w-full">
+                    <button onClick={() => setBulkEdit(false)} className="m-act hover:underline mb-2" style={{ color: 'var(--m-primary)' }}>
                         ‹ Quay lại danh sách mặt hàng
                     </button>
                     <h1 className="text-[22px] font-bold text-[var(--m-ink)]">Chỉnh sửa nhanh mặt hàng</h1>
@@ -622,7 +721,7 @@ const Products = () => {
                                         style={{ background: 'var(--m-bg-soft)', borderColor: 'var(--m-line)', color: 'var(--m-ink)' }}>
                                         {d.label}
                                         <button onClick={() => setBulkFields((fs) => fs.filter((x) => x !== key))}
-                                            className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] hover:bg-red-100 hover:text-red-600" title="Bỏ trường này">✕</button>
+                                            className="w-9 h-9 rounded-[2px] inline-flex items-center justify-center text-[11px] hover:bg-red-100 hover:text-red-600" title="Bỏ trường này">✕</button>
                                     </span>
                                 );
                             })}
@@ -702,9 +801,9 @@ const Products = () => {
 
     return (
         <AdminLayout>
-            <div className="p-6 max-w-[1200px] mx-auto">
-            <div className="flex justify-between items-center mb-4">
-                <div>
+            <div className="p-6 w-full">
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+                <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                     <h1 className="text-[22px] font-bold text-[var(--m-ink)]">Mặt hàng</h1>
                     <p className="text-sm mt-1" style={{ color: 'var(--m-ink-soft)' }}>Bấm vào dòng để sửa · Quản lý giá theo kênh, định mức, nhóm tùy chọn</p>
                     {/* C7 (2026-10-21): nói rõ phạm vi tác động của dropdown CN ở trang này */}
@@ -795,6 +894,10 @@ const Products = () => {
                             </>
                         )}
                     </div>
+                    {/* Mục 4.1: nút RIÊNG Bật/tắt kênh bán, tách khỏi cụm thao tác chung */}
+                    <button onClick={openChannelsModal} className="m-btn m-btn-sm" style={{ border: '1px solid var(--m-primary)', color: 'var(--m-primary)', background: '#fff' }}>
+                        Bật/tắt kênh bán
+                    </button>
                     {/* B-1 (2026-10-30): ở tab Ngừng bán có thao tác Bán lại hàng loạt (dùng lại bulk set_visibility sẵn có) */}
                     {statusTab === 'inactive' && (
                         <button onClick={() => runBulkAction('set_visibility', { visible: true })} className="m-btn m-btn-primary m-btn-sm">
@@ -818,13 +921,13 @@ const Products = () => {
                         <tr>
                             {canBulk && (
                                 <th style={{ width: 40 }}>
-                                    <input ref={headerCbRef} type="checkbox" className="w-4 h-4 accent-[#24305E] align-middle"
+                                    <label className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] cursor-pointer -m-1"><input ref={headerCbRef} type="checkbox" className="w-4 h-4 accent-[#24305E] align-middle"
                                         checked={products.length > 0 && selectedIds.length === products.length}
                                         onChange={(e) => {
                                             const next = {};
                                             if (e.target.checked) products.forEach((p) => { next[p.id] = true; });
                                             setSelected(next);
-                                        }} />
+                                        }} /></label>
                                 </th>
                             )}
                             <th style={{ width: 56 }}></th>
@@ -849,9 +952,9 @@ const Products = () => {
                                 <tr key={product.id} onClick={() => handleEdit(product)} className="cursor-pointer">
                                     {canBulk && (
                                         <td onClick={(e) => e.stopPropagation()}>
-                                            <input type="checkbox" className="w-4 h-4 accent-[#24305E] align-middle"
+                                            <label className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] cursor-pointer -m-1"><input type="checkbox" className="w-4 h-4 accent-[#24305E] align-middle"
                                                 checked={!!selected[product.id]}
-                                                onChange={() => toggleSelect(product.id)} />
+                                                onChange={() => toggleSelect(product.id)} /></label>
                                         </td>
                                     )}
                                     <td onClick={(e) => e.stopPropagation()}>
@@ -906,7 +1009,7 @@ const Products = () => {
                                         {product.sell_on_zalo === 1 && <span className="block">Zalo</span>}
                                     </td>
                                     <td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                                        <button onClick={() => handleEdit(product)} className="text-xs font-semibold hover:underline" style={{ color: 'var(--m-primary)' }}>Sửa</button>
+                                        <button onClick={() => handleEdit(product)} className="m-act hover:underline" style={{ color: 'var(--m-primary)' }}>Sửa</button>
                                     </td>
                                 </tr>
                             ))
@@ -919,20 +1022,24 @@ const Products = () => {
             {isModalOpen && (
                 <div className="m-modal-backdrop" onClick={() => handleCloseModal()}>
                     <div className="m-modal m-modal--flex !max-w-3xl" onClick={(e) => e.stopPropagation()}>
-                        <div className="m-modal-head">{editingId ? 'Cập nhật mặt hàng' : 'Thêm mặt hàng mới'}</div>
+                        <div className="m-modal-head">{editingId ? (formData.name ? `Cập nhật mặt hàng — ${formData.name}` : 'Cập nhật mặt hàng') : 'Thêm mặt hàng mới'}</div>
                         {/* Tabs */}
                         <div className="flex gap-1 px-6 pt-3 border-b" style={{ borderColor: 'var(--m-line)' }}>
                             {TABS.map((t) => (
                                 <button key={t.id} type="button" onClick={() => setTab(t.id)}
-                                    className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors`}
+                                    className={`px-4 py-2 min-h-[40px] text-sm border-b-2 -mb-px transition-colors ${tab === t.id ? 'font-bold rounded-t-[2px]' : 'font-semibold'}`}
                                     style={tab === t.id
-                                        ? { borderColor: 'var(--m-primary)', color: 'var(--m-primary)' }
+                                        ? { borderColor: '#F5A623', background: 'var(--m-primary)', color: '#fff' }
                                         : { borderColor: 'transparent', color: 'var(--m-ink-soft)' }}>
                                     {t.label}
                                 </button>
                             ))}
                         </div>
-                        <form onSubmit={handleSubmit}>
+                        {/* Vá cuộn modal (2026-12-08): form phải là flex-child co được của
+                            .m-modal--flex và tự nó là flex-column — nếu không, .m-modal-body
+                            không bị giới hạn chiều cao, modal overflow:hidden cắt mất phần
+                            dưới (không cuộn tới được nút lưu ở tab nội dung dài). */}
+                        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
                         <div className="m-modal-body min-h-[380px]">
 
                             {/* ===== TAB THÔNG TIN ===== */}
@@ -1007,10 +1114,65 @@ const Products = () => {
                                         Hiển thị trên Zalo Mini App
                                     </label>
                                 </div>
+                                {/* Mục 4.2: chip ngữ cảnh — thực đơn đang thuộc + CN đang ẩn */}
+                                {editingId && (
+                                    <div className="mt-4 space-y-2 text-sm">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span style={{ color: 'var(--m-ink-soft)' }}>Thực đơn đang thuộc:</span>
+                                            {ctxMenus.length === 0
+                                                ? <span className="m-badge" style={{ background: '#E5E7EB', color: '#374151' }}>Chưa thuộc thực đơn nào — chưa hiện ở POS/Mini App</span>
+                                                : ctxMenus.map((m) => (
+                                                    <button type="button" key={m.id} onClick={() => navigate('/admin/menus')}
+                                                        className="m-badge" style={{ background: 'var(--m-accent-soft)', color: 'var(--m-primary)', cursor: 'pointer', border: 'none' }}>
+                                                        {m.name}{m.is_active ? '' : ' (đang tắt)'}
+                                                    </button>
+                                                ))}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span style={{ color: 'var(--m-ink-soft)' }}>Đang ẩn tại:</span>
+                                            {ctxHidden.length === 0
+                                                ? <span style={{ color: 'var(--m-ink)' }}>Không ẩn ở chi nhánh nào</span>
+                                                : ctxHidden.map((b) => (
+                                                    <button type="button" key={b.id} onClick={() => navigate('/admin/menus/visibility')}
+                                                        className="m-badge" style={{ background: '#FEF3C7', color: '#92400E', cursor: 'pointer', border: 'none' }}>
+                                                        {b.name}
+                                                    </button>
+                                                ))}
+                                        </div>
+                                    </div>
+                                )}
                             </>)}
 
                             {/* ===== TAB GIÁ THEO KÊNH ===== */}
                             {tab === 'prices' && (<>
+                                {/* Mục 3: khối "Món sẽ hiện" — tính bằng engine giá thật trên giá trị đang sửa */}
+                                {preview && (
+                                    <div className="mb-4 rounded-lg border" style={{ borderColor: 'var(--m-line)' }}>
+                                        <div className="px-3 py-2 text-sm font-bold" style={{ background: 'var(--m-accent-soft)', color: 'var(--m-primary)' }}>
+                                            Món sẽ hiện — theo giá trị đang sửa (chưa lưu)
+                                        </div>
+                                        {preview.surfaces.map((s) => (
+                                            <div key={s.key} className="flex items-center gap-3 px-3 py-1.5 border-b" style={{ flexWrap: 'wrap', borderColor: 'var(--m-line)' }}>
+                                                <span className="text-[13px] font-medium" style={{ width: 190, flexShrink: 0, color: 'var(--m-ink)' }}>{s.label}</span>
+                                                <span className="m-badge" style={s.visible
+                                                    ? { background: '#DCFCE7', color: '#166534' }
+                                                    : { background: '#FEE2E2', color: '#991B1B' }}>{s.visible ? 'Hiện' : 'Ẩn'}</span>
+                                                {s.visible
+                                                    ? <span className="text-[12.5px]" style={{ color: 'var(--m-ink-soft)' }}>{Number(s.price).toLocaleString('vi-VN')}đ <span style={{ color: 'var(--m-ink-faint)' }}>({s.source})</span></span>
+                                                    : <span className="text-[12.5px]" style={{ color: '#991B1B' }}>{s.reason}</span>}
+                                                {s.visible && Number(s.price) <= 0 && s.key !== 'miniapp' && !formData.price_on_demand && (
+                                                    <span className="m-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>⚠ Sẽ hiện 0đ trên POS kênh này</span>
+                                                )}
+                                                {s.note && <span className="text-[12px]" style={{ color: 'var(--m-ink-faint)' }}>{s.note}</span>}
+                                            </div>
+                                        ))}
+                                        {preview.hidden_branches?.length > 0 && (
+                                            <div className="px-3 py-1.5 text-[12.5px]" style={{ color: 'var(--m-ink-soft)' }}>
+                                                Đang ẩn tại chi nhánh: <b>{preview.hidden_branches.join(', ')}</b> (các CN này không thấy món ở mọi bề mặt)
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 <p className="text-xs mb-3" style={{ color: 'var(--m-ink-soft)' }}>
                                     Thứ tự áp giá: <b>giá kênh riêng</b> → <b>giá chung phân loại</b> → <b>giá gốc</b>.
                                     Kênh không tick = món ẩn trên kênh đó. Kênh để trống giá = dùng giá phân loại.
@@ -1048,6 +1210,13 @@ const Products = () => {
                                                         <span className="text-xs whitespace-nowrap" style={{ color: 'var(--m-ink-soft)' }} title="Giá hiệu lực">
                                                             {eff.price.toLocaleString('vi-VN')}đ <span style={{ color: 'var(--m-ink-faint)' }}>({eff.source})</span>
                                                         </span>
+                                                        {/* Mục 3.2: chip cảnh báo 0đ tại dòng kênh sẽ hiện trên POS */}
+                                                        {(() => {
+                                                            const s = preview?.surfaces?.find((x) => x.key === `pos:${pl.code}`);
+                                                            return s && s.visible && Number(s.price) <= 0 && !formData.price_on_demand
+                                                                ? <span className="m-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>⚠ Sẽ hiện 0đ trên POS kênh này</span>
+                                                                : null;
+                                                        })()}
                                                     </div>
                                                 );
                                             })}
@@ -1146,6 +1315,7 @@ const Products = () => {
                                         baseMaterials={formData.recipes.filter((l) => l.material_id && (l.kind || 'ingredient') === 'ingredient').map((l) => l.material_id)}
                                         materials={materials}
                                         optionRecipes={formData.option_recipes}
+                                        sharedRecipes={formData.shared_option_recipes}
                                         onChange={(nr) => setFormData((p) => ({ ...p, option_recipes: nr }))}
                                     />
                                 ))}
@@ -1206,32 +1376,43 @@ const Products = () => {
                 </div>
             )}
 
-            {/* Gói 33: modal bật/tắt kênh bán hàng loạt */}
+            {/* Mục 4.1: panel Bật/tắt kênh bán — 3 trạng thái từng kênh/cờ + tóm tắt hệ quả */}
             {bulkModal === 'channels' && (
                 <div className="m-modal-backdrop" onClick={() => setBulkModal(null)}>
                     <div className="m-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="m-modal-head">Bật/tắt kênh bán — {selectedIds.length} mặt hàng</div>
                         <div className="m-modal-body">
                             <p className="text-[12.5px] mb-3" style={{ color: 'var(--m-ink-soft)' }}>
-                                Tick kênh muốn BÁN, bỏ tick kênh muốn TẮT. Áp dụng giống nhau cho tất cả món đã chọn.
+                                Mỗi kênh chọn một trạng thái: <b>Bật</b> · <b>Tắt</b> · <b>Không đổi</b>. Áp dụng giống nhau cho tất cả món đã chọn.
                             </p>
                             <div className="space-y-2">
-                                {[{ code: 'pos', name: 'Máy POS (tại quán)' }, { code: 'zalo', name: 'Zalo Mini App' },
-                                  ...priceLists.map((pl) => ({ code: pl.code, name: pl.name }))].map((ch) => (
-                                    <label key={ch.code} className="flex items-center gap-3 p-2.5 rounded-lg border cursor-pointer"
-                                        style={{ borderColor: 'var(--m-line)' }}>
-                                        <input type="checkbox" checked={!!bulkChannels[ch.code]}
-                                            onChange={(e) => setBulkChannels((s) => ({ ...s, [ch.code]: e.target.checked }))}
-                                            className="w-4 h-4 accent-[#24305E]" />
-                                        <span className="text-[13.5px] font-medium">{ch.name}</span>
-                                    </label>
+                                {priceLists.map((pl) => (
+                                    <div key={pl.code} className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ borderColor: 'var(--m-line)' }}>
+                                        <span className="text-[13.5px] font-medium flex-1">{pl.name}</span>
+                                        <TriState value={bulkChannels[pl.code] || 'keep'} onChange={(v) => setBulkChannels((s) => ({ ...s, [pl.code]: v }))} />
+                                    </div>
                                 ))}
+                                <div className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ borderColor: 'var(--m-line)', background: 'var(--m-accent-soft)' }}>
+                                    <span className="text-[13.5px] font-medium flex-1">Hiển thị trên POS</span>
+                                    <TriState value={bulkFlags.sell_on_pos} onChange={(v) => setBulkFlags((s) => ({ ...s, sell_on_pos: v }))} />
+                                </div>
+                                <div className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ borderColor: 'var(--m-line)', background: 'var(--m-accent-soft)' }}>
+                                    <span className="text-[13.5px] font-medium flex-1">Hiển thị trên Zalo Mini App</span>
+                                    <TriState value={bulkFlags.sell_on_zalo} onChange={(v) => setBulkFlags((s) => ({ ...s, sell_on_zalo: v }))} />
+                                </div>
                             </div>
+                            <div className="mt-3 text-[13px]" style={{ color: 'var(--m-ink)' }}>
+                                Áp cho <b>{selectedIds.length} món</b> · thay đổi <b>{bulkChangeCount()} kênh/cờ</b>
+                            </div>
+                            {Object.values(bulkChannels).includes('on') && (
+                                <div className="mt-1 text-[12.5px]" style={{ color: '#92400E' }}>
+                                    Lưu ý: kênh bật mới sẽ lấy giá gốc làm giá kênh cho món chưa có dòng giá kênh đó.
+                                </div>
+                            )}
                         </div>
                         <div className="m-modal-foot">
                             <button onClick={() => setBulkModal(null)} className="m-btn m-btn-ghost">Hủy</button>
-                            <button onClick={() => runBulkAction('set_channels', { channels: bulkChannels })}
-                                className="m-btn m-btn-primary">Áp dụng</button>
+                            <button onClick={applyChannelsPanel} className="m-btn m-btn-primary">Áp dụng</button>
                         </div>
                     </div>
                 </div>

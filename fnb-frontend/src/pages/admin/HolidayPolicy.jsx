@@ -49,7 +49,7 @@ export default function HolidayPolicy() {
     const editable = can('staff.salary.config');
     const canEditTypes = can('staff.config.edit'); // Gói 40: danh mục lỗi thuộc quyền settings.edit
     const inp = 'border border-gray-300 rounded px-2 py-1.5 text-[13px] w-full';
-    const btn = 'px-3 py-1.5 rounded text-[13px] font-medium ';
+    const btn = 'px-3 py-1.5 rounded text-[13px] font-medium min-h-[36px] ';
 
     const savePol = async () => {
         try {
@@ -219,8 +219,8 @@ export default function HolidayPolicy() {
                                                     <td className="py-2 font-medium">{t.name}{t.is_active === false && <span className="ml-2 text-[11px] text-gray-400">(đã ẩn)</span>}</td>
                                                     <td className="py-2 text-center font-bold text-[#24305E]">{t.default_points}</td>
                                                     {canEditTypes && <td className="py-2 text-right whitespace-nowrap">
-                                                        <button onClick={() => openEditType(t)} className="text-[#24305E] text-[12px] mr-3">Sửa</button>
-                                                        <button onClick={() => delType(t.id)} className="text-red-500 text-[12px]">Xóa</button>
+                                                        <button onClick={() => openEditType(t)} className="m-act text-[#24305E] mr-1">Sửa</button>
+                                                        <button onClick={() => delType(t.id)} className="m-act text-red-500">Xóa</button>
                                                     </td>}
                                                 </tr>
                                             ))}
@@ -288,10 +288,10 @@ export default function HolidayPolicy() {
                                                     <tr key={h.id} className="border-b border-gray-50">
                                                         <td className="py-2.5">{fmtDate(h.date)}</td>
                                                         <td className="py-2.5 font-medium">{h.name}</td>
-                                                        <td className="py-2.5 text-center"><span className="inline-block bg-red-50 text-red-600 border border-red-200 rounded-full px-2 py-0.5 text-[11px] font-bold">x{h.multiplier}</span></td>
+                                                        <td className="py-2.5 text-center"><span className="inline-block bg-red-50 text-red-600 border border-red-200 rounded-[2px] px-2 py-0.5 text-[11px] font-bold">x{h.multiplier}</span></td>
                                                         {editable && <td className="py-2.5 text-right whitespace-nowrap">
-                                                            <button onClick={() => openEdit(h)} className="text-[#24305E] text-[12px] mr-3">Sửa</button>
-                                                            <button onClick={() => delHoliday(h.id)} className="text-red-500 text-[12px]">Xóa</button>
+                                                            <button onClick={() => openEdit(h)} className="m-act text-[#24305E] mr-1">Sửa</button>
+                                                            <button onClick={() => delHoliday(h.id)} className="m-act text-red-500">Xóa</button>
                                                         </td>}
                                                     </tr>
                                                 ))}

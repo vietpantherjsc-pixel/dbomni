@@ -92,9 +92,9 @@ const Categories = () => {
 
     return (
         <AdminLayout>
-            <div className="p-6 max-w-[1200px] mx-auto">
+            <div className="p-6 w-full">
             <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
-                <div>
+                <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                     <h1 className="text-[22px] font-bold text-[var(--m-ink)]">Danh mục</h1>
                     <p className="text-sm mt-1" style={{ color: 'var(--m-ink-soft)' }}>Phân nhóm các mặt hàng để hiển thị trên POS và Menu</p>
                 </div>
@@ -135,8 +135,8 @@ const Categories = () => {
                                         </span>
                                     </td>
                                     <td className="text-right whitespace-nowrap">
-                                        <button className="text-xs font-semibold hover:underline" style={{ color: 'var(--m-primary)' }} onClick={(e) => { e.stopPropagation(); openEdit(cat); }}>Sửa</button>
-                                        <button className="text-xs font-semibold hover:underline ml-3" style={{ color: 'var(--m-danger)' }} onClick={(e) => { e.stopPropagation(); handleDelete(cat); }}>Xóa</button>
+                                        <button className="m-act hover:underline" style={{ color: 'var(--m-primary)' }} onClick={(e) => { e.stopPropagation(); openEdit(cat); }}>Sửa</button>
+                                        <button className="m-act hover:underline ml-1" style={{ color: 'var(--m-danger)' }} onClick={(e) => { e.stopPropagation(); handleDelete(cat); }}>Xóa</button>
                                     </td>
                                 </tr>
                             ))

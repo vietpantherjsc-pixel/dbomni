@@ -151,7 +151,7 @@ export default function OptionGroups() {
 
   return (
     <AdminLayout>
-    <div className="p-6 max-w-5xl mx-auto">
+    <div className="p-6 w-full">
       <div className="flex justify-between items-center mb-1">
         <h1 className="text-[22px] font-bold text-[var(--m-ink)]">Nhóm tùy chọn</h1>
         <button onClick={() => setShowAdd(!showAdd)} className="m-btn m-btn-primary">
@@ -209,8 +209,8 @@ export default function OptionGroups() {
             <button onClick={(e) => { e.stopPropagation(); moveGroup(gi, -1); }} disabled={gi === 0} style={{ ...mvBtn, opacity: gi === 0 ? 0.3 : 1 }} title="Lên">↑</button>
             <button onClick={(e) => { e.stopPropagation(); moveGroup(gi, 1); }} disabled={gi === groups.length - 1} style={{ ...mvBtn, opacity: gi === groups.length - 1 ? 0.3 : 1 }} title="Xuống">↓</button>
             <button onClick={(e) => { e.stopPropagation(); setAssignGroup(g); }} className="m-btn m-btn-sm m-btn-ghost">Gán mặt hàng</button>
-            <button onClick={(e) => { e.stopPropagation(); setEditingGroup(g); }} className="text-xs font-semibold hover:underline" style={{color:'var(--m-primary)'}}>Sửa</button>
-            <button onClick={(e) => { e.stopPropagation(); delGroup(g.id); }} className="text-xs text-red-600 hover:underline">Xóa</button>
+            <button onClick={(e) => { e.stopPropagation(); setEditingGroup(g); }} className="m-act hover:underline" style={{color:'var(--m-primary)'}}>Sửa</button>
+            <button onClick={(e) => { e.stopPropagation(); delGroup(g.id); }} className="m-act text-red-600 hover:underline">Xóa</button>
           </div>
           {open[g.id] && (
             <div className="border-t px-4 py-3 overflow-x-auto">
@@ -226,7 +226,20 @@ export default function OptionGroups() {
                     >
                       <td className="py-2 cursor-grab text-[var(--m-ink-faint)]" title="Kéo để sắp xếp">⠿</td>
                       <td className="py-2">{editing === o.id ? (
+                        <>
                         <input className={input} defaultValue={o.name} id={`nm-${o.id}`} />
+                        {(g.name === 'Độ Ngọt' || o.sugar_pct != null || o.condensed_milk_pct != null) && (
+                          <div className="mt-1.5">
+                            <div className="flex items-center gap-2">
+                              <label className="text-xs" style={{color:'var(--m-ink-soft)'}}>% Đường Nước
+                                <input type="number" min="0" max="300" step="1" className={input + ' w-20 ml-1'} defaultValue={o.sugar_pct ?? ''} id={`sp-${o.id}`} placeholder="—" /></label>
+                              <label className="text-xs" style={{color:'var(--m-ink-soft)'}}>% Sữa Đặc
+                                <input type="number" min="0" max="300" step="1" className={input + ' w-20 ml-1'} defaultValue={o.condensed_milk_pct ?? ''} id={`mp-${o.id}`} placeholder="—" /></label>
+                            </div>
+                            <p className="text-xs mt-1" style={{color:'var(--m-ink-faint)'}}>Chỉ dùng cho nhóm Độ Ngọt — engine nhân % vào tổng lượng nguyên liệu khi bán. Để trống = không áp %.</p>
+                          </div>
+                        )}
+                        </>
                       ) : o.name}</td>
                       <td>
                         <div className="flex items-center gap-1.5">
@@ -242,22 +255,27 @@ export default function OptionGroups() {
                       <td className="text-right whitespace-nowrap">
                         <button style={{ ...mvBtn, opacity: oi === 0 ? 0.3 : 1 }} disabled={oi === 0} onClick={() => moveOption(g, oi, -1)} title="Lên">↑</button>
                         <button style={{ ...mvBtn, opacity: oi === (g.options || []).length - 1 ? 0.3 : 1, marginRight: 6 }} disabled={oi === (g.options || []).length - 1} onClick={() => moveOption(g, oi, 1)} title="Xuống">↓</button>
-                        {/* Gói 8c: nhóm theo món -> cấu hình trong form món */}
-                        {g.quantity_mode === 'per_product' ? (
-                          <span className="text-xs" style={{color:'var(--m-ink-faint)'}} title="Mở form Mặt hàng để set định mức cho từng món">Set trong món</span>
-                        ) : (
-                          <button className="text-xs font-semibold mr-2 hover:underline" style={{color:'var(--m-primary)'}} onClick={() => setRecipeOpt(o)}>Định mức</button>
-                        )}
+                        {/* Gói 8c: nhóm cố định -> định mức chung đầy đủ. Vá 2026-12-08:
+                            nhóm theo món cũng mở Định mức nhưng chỉ mục Bao bì dùng
+                            chung (nguyên liệu set theo từng món trong form Mặt hàng). */}
+                        <button className="m-act mr-2 hover:underline" style={{color:'var(--m-primary)'}} onClick={() => setRecipeOpt({ ...o, _packagingOnly: g.quantity_mode === 'per_product' })}>Định mức</button>
                         {editing === o.id ? (
-                          <button className="text-xs text-green-700 font-bold mr-2" onClick={async () => {
+                          <button className="m-act text-green-700 mr-2" onClick={async () => {
                             const nm = document.getElementById(`nm-${o.id}`).value;
-                            await axios.patch(`${BASE}/options/${o.id}`, { name: nm }).catch((e) => alert('Thao tác thất bại. Vui lòng thử lại.'));
+                            const payload = { name: nm };
+                            if (g.name === 'Độ Ngọt' || o.sugar_pct != null || o.condensed_milk_pct != null) {
+                              const sp = document.getElementById(`sp-${o.id}`)?.value;
+                              const mp = document.getElementById(`mp-${o.id}`)?.value;
+                              payload.sugar_pct = (sp === '' || sp == null) ? null : Number(sp);
+                              payload.condensed_milk_pct = (mp === '' || mp == null) ? null : Number(mp);
+                            }
+                            await axios.patch(`${BASE}/options/${o.id}`, payload).catch((e) => alert('Thao tác thất bại. Vui lòng thử lại.'));
                             setEditing(null); load();
                           }}>Lưu</button>
                         ) : (
-                          <button className="text-xs text-blue-600 mr-2" onClick={() => setEditing(o.id)}>Sửa</button>
+                          <button className="m-act text-blue-600 mr-2" onClick={() => setEditing(o.id)}>Sửa</button>
                         )}
-                        <button className="text-xs text-red-600" onClick={() => delOption(o.id)}>Xóa</button>
+                        <button className="m-act text-red-600" onClick={() => delOption(o.id)}>Xóa</button>
                       </td>
                     </tr>
                   ))}
@@ -421,9 +439,13 @@ function AssignModal({ group, onClose }) {
   );
 }
 
-// ---- Modal định mức cho 1 tùy chọn (nhóm CỐ ĐỊNH) ----
+// ---- Modal định mức cho 1 tùy chọn ----
 // Gói 8c: 2 mục — Nguyên liệu (tự do, VD: trân châu 30g) và Bao bì (VD: hũ nhỏ).
+// Vá 2026-12-08: nhóm THEO MÓN mở cùng modal ở chế độ _packagingOnly — chỉ
+// sửa mục Bao bì dùng chung (engine chỉ cộng dòng chung bao bì cho nhóm này);
+// mục Nguyên liệu ẩn hẳn, đường lưu phía server cũng chỉ ghi dòng bao bì.
 function RecipeModal({ option, onClose }) {
+  const packagingOnly = !!option._packagingOnly;
   const [materials, setMaterials] = useState([]);
   const [ingredients, setIngredients] = useState([{ material_id: '', quantity: '' }]);
   const [packaging, setPackaging] = useState([{ material_id: '', quantity: '' }]);
@@ -506,7 +528,9 @@ function RecipeModal({ option, onClose }) {
     setSaving(true);
     try {
       await axios.put(`${BASE}/options/${option.id}/recipes`, {
-        recipes: [...toPayload(ingredients, 'ingredient'), ...toPayload(packaging, 'packaging')],
+        recipes: packagingOnly
+          ? [...toPayload(packaging, 'packaging')]
+          : [...toPayload(ingredients, 'ingredient'), ...toPayload(packaging, 'packaging')],
       });
       alert('Đã lưu định mức.');
       onClose();
@@ -517,17 +541,21 @@ function RecipeModal({ option, onClose }) {
   return (
     <div className="m-modal-backdrop" onClick={onClose}>
       <div className="m-modal !max-w-lg" onClick={(e) => e.stopPropagation()}>
-        <div className="m-modal-head">Định mức — "{option.name}" <span className="m-badge ml-2" style={{ background: 'var(--m-accent-soft)', color: 'var(--m-primary)' }}>Cố định</span></div>
+        <div className="m-modal-head">Định mức — "{option.name}" <span className="m-badge ml-2" style={{ background: 'var(--m-accent-soft)', color: 'var(--m-primary)' }}>{packagingOnly ? 'Theo món — bao bì dùng chung' : 'Cố định'}</span></div>
         <div className="m-modal-body">
           <p className="text-xs mb-3" style={{color:'var(--m-ink-soft)'}}>
-            Áp dụng cho <b>mọi món</b> dùng tùy chọn này. Khi khách chọn, kho trừ thêm các dòng dưới đây.
+            {packagingOnly
+              ? <>Nhóm này tính định mức <b>theo món</b>: phần nguyên liệu set riêng trong từng món. Ở đây chỉ đặt <b>bao bì dùng chung</b> — áp cho mọi món dùng tùy chọn này, kho trừ thêm đúng các dòng bao bì dưới đây.</>
+              : <>Áp dụng cho <b>mọi món</b> dùng tùy chọn này. Khi khách chọn, kho trừ thêm các dòng dưới đây.</>}
           </p>
+          {!packagingOnly && (<>
           <div className="text-xs font-bold uppercase tracking-wide mb-2" style={{color:'var(--m-ink)'}}>1. Nguyên liệu tăng thêm</div>
           <p className="text-xs mb-2" style={{color:'var(--m-ink-faint)'}}>VD: Trân châu đen +30g trân châu (chọn tự do).</p>
           <LineEditor lines={ingredients} setLines={setIngredients} materialList={materials} placeholder="— Chọn nguyên liệu —" />
+          </>)}
 
-          <div className="text-xs font-bold uppercase tracking-wide mt-5 mb-2" style={{color:'var(--m-ink)'}}>2. Bao bì</div>
-          <p className="text-xs mb-2" style={{color:'var(--m-ink-faint)'}}>VD: Topping trân châu +1 hũ nhựa nhỏ.</p>
+          <div className="text-xs font-bold uppercase tracking-wide mt-5 mb-2" style={{color:'var(--m-ink)'}}>{packagingOnly ? 'Bao bì dùng chung' : '2. Bao bì'}</div>
+          <p className="text-xs mb-2" style={{color:'var(--m-ink-faint)'}}>{packagingOnly ? 'VD: Size M +1 ly nhựa 500ml +1 nắp 98.' : 'VD: Topping trân châu +1 hũ nhựa nhỏ.'}</p>
           <LineEditor lines={packaging} setLines={setPackaging} materialList={packMats.length ? packMats : materials} placeholder="— Chọn bao bì —" />
         </div>
         <div className="m-modal-foot">

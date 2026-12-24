@@ -38,6 +38,9 @@ class SettingsController extends Controller
             // Gói chính sách Mini App vào Cài đặt Admin: nội dung chính sách
             // (đã giải mã; chưa từng sửa → bản mặc định + is_default = true).
             'miniapp_privacy_policy' => $this->privacyPolicyData(),
+            // Đợt 3 mục B (Đ-5): SLA xử lý yêu cầu quyền riêng tư (ngày
+            // làm việc) — khóa cấu hình, mặc định 7, không chôn cứng.
+            'privacy_sla_business_days' => (string) max(1, (int) Setting::get('privacy_sla_business_days', 7)),
             // Vá §IN (2026-11-13): nhóm khóa thanh toán Zalo Mini App — trước
             // đây index() không trả nhóm này nên thẻ "Thanh toán Zalo Mini
             // App" lưu xong tải lại về mặc định dù DB có đủ giá trị (update()
@@ -54,6 +57,11 @@ class SettingsController extends Controller
             'zalo_pay_cod_takeaway_only' => Setting::get('zalo_pay_cod_takeaway_only', '1'),
             // Spec mở COD giao hàng: công tắc thu hộ cho đơn giao (mặc định TẮT)
             'delivery_cod_enabled' => Setting::get('delivery_cod_enabled', '0'),
+            // Spec độ ngọt nhân % (2026-12-08): ánh xạ 2 nguyên liệu bị nhân %
+            // theo mức độ ngọt (engine đọc thẳng Setting::get, 2 khóa này trả
+            // về đây để thẻ Thiết lập hiển thị/đổi được).
+            'sweetness_sugar_material_id' => Setting::get('sweetness_sugar_material_id', ''),
+            'sweetness_condensed_milk_material_id' => Setting::get('sweetness_condensed_milk_material_id', ''),
             // Gói 26: phụ cấp ăn + tỷ lệ BHXH
             'meal_allowance_min_hours' => Setting::get('meal_allowance_min_hours', '8'),
             'meal_allowance_amount' => Setting::get('meal_allowance_amount', '25000'),
@@ -97,6 +105,8 @@ class SettingsController extends Controller
             'inventory_adjust_threshold' => Setting::get('inventory_adjust_threshold', '500000'),
             'price_increase_alert_pct' => Setting::get('price_increase_alert_pct', '10'),
             'stocktake_diff_threshold' => Setting::get('stocktake_diff_threshold', '200000'),
+            // Bán âm kho (Đại Vương lệnh 2026-12-21): mặc định BẬT để test món
+            'allow_negative_stock' => Setting::get('allow_negative_stock', '1'),
             // Gói SEC: 9 key mẫu in (Gói 52)
             'show_logo' => Setting::get('show_logo', '1'),
             'show_address' => Setting::get('show_address', '1'),
@@ -107,6 +117,32 @@ class SettingsController extends Controller
             'label_show_name' => Setting::get('label_show_name', '1'),
             'label_show_opts' => Setting::get('label_show_opts', '1'),
             'thankyou_text' => Setting::get('thankyou_text', 'Cảm ơn quý khách! Hẹn gặp lại!'),
+        ]);
+    }
+
+    // Đợt 1 khóa cổng quyền (2026-12-11): thiết lập TỐI THIỂU cho POS in
+    // bill/tem — chỉ 9 khóa mẫu in. GET /settings đầy đủ (gồm số TK ngân
+    // hàng nhận tiền) nay gác settings.general.view; POS đọc đường này
+    // (gác orders.list.view ở routes).
+    public function posSettings(): JsonResponse
+    {
+        return response()->json([
+            'show_logo' => Setting::get('show_logo', '1'),
+            'show_address' => Setting::get('show_address', '1'),
+            'show_hotline' => Setting::get('show_hotline', '1'),
+            'show_qr' => Setting::get('show_qr', '1'),
+            'show_thankyou' => Setting::get('show_thankyou', '1'),
+            'label_show_code' => Setting::get('label_show_code', '1'),
+            'label_show_name' => Setting::get('label_show_name', '1'),
+            'label_show_opts' => Setting::get('label_show_opts', '1'),
+            'thankyou_text' => Setting::get('thankyou_text', 'Cảm ơn quý khách! Hẹn gặp lại!'),
+            // Khung giao diện toàn app (font + số thập phân) — loader khởi
+            // động của AdminLayout đọc chung đường tối thiểu này.
+            'font_family' => Setting::get('font_family', 'Inter'),
+            'decimals_price' => Setting::get('decimals_price', '0'),
+            'decimals_quantity' => Setting::get('decimals_quantity', '1'),
+            'decimals_tax' => Setting::get('decimals_tax', '0'),
+            'decimals_discount' => Setting::get('decimals_discount', '0'),
         ]);
     }
 
@@ -166,12 +202,14 @@ class SettingsController extends Controller
 
     // ===== Gói chính sách Mini App vào Cài đặt Admin (spec đã chốt 2026-11-05) =====
     // Nội dung "Chính sách — Điều khoản Mini App" lưu ở MỘT khóa settings dạng
-    // JSON {sections: [{title, content} × 5], updated_at} — đúng 5 mục riêng
-    // biệt theo cấu trúc Zalo kiểm duyệt yêu cầu. Đường lưu RIÊNG vì đường lưu
-    // chung ở update() chặn mọi giá trị ở 255 ký tự. Chưa từng sửa (chưa có
-    // khóa) → dùng bản mặc định nguyên văn dưới đây; khôi phục mặc định = xóa
-    // khóa. Không migration, không seed.
+    // JSON {sections: [{title, content}], version, updated_at}. Đợt 3 mục B:
+    // nới khóa cứng đúng-5 → tối thiểu 5 mục (bản 6 mục thêm chia sẻ bên thứ
+    // ba nạp được, bản 5 mục cũ vẫn hiển thị) + version máy đọc được để ghi
+    // vào sổ vết đồng ý. Đường lưu RIÊNG vì đường lưu chung ở update() chặn
+    // mọi giá trị ở 255 ký tự. Chưa từng sửa (chưa có khóa) → bản mặc định;
+    // khôi phục mặc định = xóa khóa. Không migration, không seed.
     private const POLICY_KEY = 'miniapp_privacy_policy';
+    private const POLICY_DEFAULT_VERSION = '2.0';
     private const POLICY_DEFAULT_UPDATED_TEXT = 'Cập nhật lần cuối: tháng 10/2026. Daybreak có thể cập nhật chính sách này; phiên bản mới nhất luôn hiển thị tại đây.';
 
     /** Bản mặc định NGUYÊN VĂN nội dung popup hiện tại (trước gói này viết cứng ở Mini App). */
@@ -186,10 +224,10 @@ class SettingsController extends Controller
         ];
     }
 
-    /** Hình dạng hợp lệ: đúng 5 mục, tiêu đề + nội dung đều không trống. */
+    /** Hình dạng hợp lệ: tối thiểu 5 mục, tiêu đề + nội dung đều không trống. */
     private function policySectionsValid($sections): bool
     {
-        if (!is_array($sections) || count($sections) !== 5) {
+        if (!is_array($sections) || count($sections) < 5) {
             return false;
         }
         foreach ($sections as $s) {
@@ -219,6 +257,10 @@ class SettingsController extends Controller
                     fn($s) => ['title' => (string) $s['title'], 'content' => (string) $s['content']],
                     $decoded['sections']
                 )),
+                // Bản lưu cũ chưa có version → null (sự kiện đồng ý ghi
+                // null), lần lưu kế tiếp server tự đóng version.
+                'version' => isset($decoded['version']) && is_string($decoded['version']) && $decoded['version'] !== ''
+                    ? $decoded['version'] : null,
                 'updated_at' => $updatedAt,
                 'updated_text' => $updatedAt
                     ? 'Cập nhật lần cuối: ' . \Carbon\Carbon::parse($updatedAt)->format('d/m/Y') . '. Daybreak có thể cập nhật chính sách này; phiên bản mới nhất luôn hiển thị tại đây.'
@@ -228,6 +270,7 @@ class SettingsController extends Controller
         }
         return [
             'sections' => $this->defaultPolicySections(),
+            'version' => self::POLICY_DEFAULT_VERSION,
             'updated_at' => null,
             'updated_text' => self::POLICY_DEFAULT_UPDATED_TEXT,
             'is_default' => true,
@@ -240,6 +283,8 @@ class SettingsController extends Controller
         $d = $this->privacyPolicyData();
         return response()->json(['success' => true, 'data' => [
             'sections' => $d['sections'],
+            'version' => $d['version'],
+            'updated_at' => $d['updated_at'],
             'updated_text' => $d['updated_text'],
         ]]);
     }
@@ -248,9 +293,10 @@ class SettingsController extends Controller
     public function updatePrivacyPolicy(Request $request): JsonResponse
     {
         $v = $request->validate([
-            'sections' => 'required|array|size:5',
+            'sections' => 'required|array|min:5',
             'sections.*.title' => 'required|string',
             'sections.*.content' => 'required|string',
+            'version' => 'nullable|string|max:50',
         ]);
 
         $sections = [];
@@ -269,8 +315,10 @@ class SettingsController extends Controller
         }
 
         // updated_at do SERVER ghi (mốc giờ VN) — client gửi kèm cũng bị bỏ qua.
+        // version: Admin khai thì giữ, không khai server đóng mốc ngày lưu.
         Setting::set(self::POLICY_KEY, json_encode([
             'sections' => $sections,
+            'version' => !empty($v['version']) ? trim($v['version']) : now('Asia/Ho_Chi_Minh')->format('Y.m.d'),
             'updated_at' => now('Asia/Ho_Chi_Minh')->toIso8601String(),
         ], JSON_UNESCAPED_UNICODE));
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { api, fmt, priceOf, getMyGroups, saveMyGroup, getRef, setRef, getProfile, setProfile } from '../api';
+import { api, fmt, priceOf, getMyGroups, saveMyGroup, getRef, setRef, getAcqSource, getProfile, setProfile } from '../api';
 import { storage } from '../utils/storage';
 import { findPlaceByName } from '../utils/placeName'; // Sổ #69: khớp tên tỉnh/phường có chuẩn hóa
 import { useShop } from '../store';
@@ -187,7 +187,7 @@ export default function GroupRoom() {
             {isLeader ? 'Bạn là trưởng nhóm' : `Bạn là ${me.name}`} · {group.member_count} người · {group.total_qty} món
           </div>
         </div>
-        <button className="zm-btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={copyLink}>
+        <button className="zm-btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44 }} onClick={copyLink}>
           <ZmIcon name="copy" size={14} />Copy link
         </button>
       </div>
@@ -224,6 +224,10 @@ export default function GroupRoom() {
                   <img src={img(p)} alt={p.name} loading="lazy" />
                   <div className="zm-row-info">
                     <div className="zm-row-name">{p.name}</div>
+                    {/* Vá 2026-12-09: hiện mô tả món KHỚP danh sách thường
+                        (Home.jsx) — cùng vị trí dưới tên, cùng class
+                        zm-row-desc, mô tả trống thì không render. */}
+                    {p.description && <div className="zm-row-desc">{p.description}</div>}
                     <div className="zm-row-price">{fmt(priceOf(p))}đ</div>
                   </div>
                   <button className="zm-add-btn" onClick={(e) => { e.stopPropagation(); setSheet(p); }}>+</button>
@@ -398,6 +402,8 @@ function GroupCheckout({ group, onDone, onBack }) {
   // Spec mật khẩu §5.4 (bổ sung Q3): ô đồng ý NĐ 13 ở đơn nhóm — chỉ đồng ý
   // của trưởng nhóm mới có ý nghĩa (đơn đứng tên/SĐT/mã TV của trưởng nhóm).
   const [consentChecked, setConsentChecked] = useState(false);
+  const [marketingChecked, setMarketingChecked] = useState(false); // Đợt 3 NĐ13 ô B
+  const [policyVersion, setPolicyVersion] = useState(null);
   const [hasConsented, setHasConsented] = useState(null); // null = chưa rõ
   const [consentNeeded, setConsentNeeded] = useState(false);
   const [addrBook, setAddrBook] = useState([]);
@@ -581,12 +587,31 @@ function GroupCheckout({ group, onDone, onBack }) {
         // Gói geocode lai NDAMaps (mục 2.4): đáp {source, items} — dùng
         // chung endpoint với Checkout (mục 6); chấp nhận cả đáp mảng cũ
         // để khỏi gãy khi backend chưa nạp gói lai.
-        const res = await api.geocodeSuggest(q, b?.latitude, b?.longitude, suggestSessionRef.current);
+        const res = await api.geocodeSuggest(q, b?.latitude, b?.longitude, suggestSessionRef.current, provName(), wardName());
         setSuggests(Array.isArray(res) ? res : (res?.items || []));
       } catch { setSuggests([]); }
       finally { setSuggestLoading(false); }
     }, 500);
   };
+
+  // Vá 2026-12-09 (gương Checkout): chạm ra ngoài ô địa chỉ là danh
+  // sách gợi ý đóng lại, giữ nguyên chữ đã gõ.
+  const streetWrapRef = useRef(null);
+  useEffect(() => {
+    if (!suggests.length && !suggestLoading) return undefined;
+    const close = (e) => {
+      if (streetWrapRef.current && !streetWrapRef.current.contains(e.target)) {
+        setSuggests([]);
+        setSuggestLoading(false);
+      }
+    };
+    document.addEventListener('touchstart', close, true);
+    document.addEventListener('mousedown', close, true);
+    return () => {
+      document.removeEventListener('touchstart', close, true);
+      document.removeEventListener('mousedown', close, true);
+    };
+  }, [suggests.length, suggestLoading]);
 
   const pickSuggest = async (s) => {
     // Giữ số nhà khách đã gõ tay (VD "90 Tô Hiệu" → chọn gợi ý vẫn giữ "90")
@@ -776,6 +801,8 @@ function GroupCheckout({ group, onDone, onBack }) {
         email: email.trim() || null,
         // Spec mật khẩu §5.4 (Q3): cờ đồng ý NĐ 13 của trưởng nhóm ở đơn đầu.
         consent_agreed: !!consentChecked,
+        marketing_consent: !!marketingChecked,
+        policy_version: policyVersion || null,
         order_type: type === 'delivery' ? 'delivery' : 'takeaway',
         delivery_address: type === 'delivery' ? fullAddress() : null,
         province: type === 'delivery' ? provName() : null,
@@ -796,6 +823,8 @@ function GroupCheckout({ group, onDone, onBack }) {
         // Spec đồng bộ luồng nhóm (L11): mã giới thiệu nhập tay ở mục thu
         // gọn (prefill từ link mời) — server chỉ gắn khi tạo khách mới.
         referred_by: refCode.trim().toUpperCase() || null,
+        // Spec CP-11 (2026-11-25): nguồn ngoại tuyến như đơn thường (store() dùng chung).
+        acq_source: getAcqSource() || null,
         delivery_package: null,
         delivery_quoted_fee: null,
         delivery_provider: null,
@@ -826,7 +855,11 @@ function GroupCheckout({ group, onDone, onBack }) {
           // alert() — dừng ít giây cho trưởng nhóm đọc rồi mới chuyển màn
           // như Checkout, thay cho hộp thoại chặn của alert cũ.
           sdkFailed = true;
-          setFormErr('Không mở được trang thanh toán của Zalo. Đơn của bạn đã được lưu — bạn có thể thanh toán lại trong mục Đơn hàng.' + (sdkErr?.message ? ` [${sdkErr.message}]` : ''));
+          // Vá 2026-12-08: KHÔNG nối chi tiết SDK vào câu báo phía khách
+          // (bản cũ nối ` [${sdkErr.message}]` làm lọt đoạn gỡ lỗi thô của
+          // SDK ra màn hình — phạm lệ cấm hiện chữ code ở frontend). Chi
+          // tiết chỉ ở console.warn phía trên.
+          setFormErr('Không mở được trang thanh toán của Zalo. Đơn của bạn đã được lưu — bạn có thể thanh toán lại trong mục Đơn hàng.');
         }
       }
       // Lưu định danh trưởng nhóm + mã đơn gần nhất (như đơn thường)
@@ -835,7 +868,6 @@ function GroupCheckout({ group, onDone, onBack }) {
       else if (order?.customer_id) prof.customer_id = order.customer_id;
       if (order?.customer?.member_code) prof.member_code = order.customer.member_code;
       setProfile(prof);
-      try { storage.set('zm_last_order', order.code); } catch { /* bỏ qua */ }
       if (type === 'delivery' && customerId && saveAddr && !addrId) {
         api.saveAddress({
           customer_id: customerId, phone: formatPhone(phone), member_code: getProfile()?.member_code || '',
@@ -927,21 +959,8 @@ function GroupCheckout({ group, onDone, onBack }) {
               <div className="zm-deliv-t">Thông tin nhận hàng</div>
               <div className="zm-deliv-chg">Thay đổi</div>
             </div>
-            <div className="zm-deliv-mid">
-              <div className="zm-deliv-uic"><ZmIcon name="user" size={20} /></div>
-              <div style={{ flex: 1 }}>
-                <div className="zm-deliv-nm">
-                  {name || 'Nhập tên'} · {phone ? phone : <span className="zm-miss">Nhập số điện thoại</span>}
-                </div>
-                <div className="zm-deliv-ad">
-                  {[street, wards.find((w) => String(w.code) === ward)?.name, provinces.find((pr) => String(pr.code) === province)?.name].filter(Boolean).join(', ') || 'Nhập địa chỉ'}
-                </div>
-                {pointValid && km != null && (
-                  <div style={{ fontSize: 12, color: '#047857', marginTop: 2 }}>✓ Đã tính phí giao theo địa chỉ — cách quán ~{km}km</div>
-                )}
-              </div>
-              <div className="zm-deliv-arr">›</div>
-            </div>
+            {/* Ngài phán 2026-12-08: bỏ khối tóm tắt trùng dưới card như
+                đơn thường — chỉ hiển thị, không gánh ô nhập nào. */}
           </div>
 
           {showAddrPop && (
@@ -986,7 +1005,7 @@ function GroupCheckout({ group, onDone, onBack }) {
                     />
                   </div>
                 </div>
-                <div className="zm-field" style={{ position: 'relative' }}>
+                <div className="zm-field" style={{ position: 'relative' }} ref={streetWrapRef}>
                   <label>Số nhà, tên đường *</label>
                   <input
                     value={street}
@@ -1005,7 +1024,7 @@ function GroupCheckout({ group, onDone, onBack }) {
                         <div
                           key={i}
                           onClick={() => pickSuggest(s)}
-                          style={{ padding: '10px 12px', fontSize: 13, borderBottom: '1px solid #f5f5f5', cursor: 'pointer' }}
+                          style={{ padding: '10px 12px', fontSize: 13, borderBottom: '1px solid #f5f5f5', cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
                         >
                           <div style={{ fontWeight: 600 }}>{s.short}</div>
                           <div style={{ color: '#888', fontSize: 12, marginTop: 2 }}>{s.label}</div>
@@ -1036,7 +1055,7 @@ function GroupCheckout({ group, onDone, onBack }) {
                     <input type="checkbox" checked={saveAddr} onChange={(e) => setSaveAddr(e.target.checked)} style={{ width: 18, height: 18 }} />
                     Lưu địa chỉ này vào sổ địa chỉ
                     {saveAddr && (
-                      <select value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} style={{ marginLeft: 4, padding: '4px 8px', borderRadius: 8, border: '1px solid #e0e0e0' }}>
+                      <select value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} style={{ marginLeft: 4, padding: '4px 8px', borderRadius: 8, border: '1px solid #e0e0e0', minHeight: 44, maxWidth: '100%' }}>
                         <option>Nhà</option><option>Công ty</option><option>Khác</option>
                       </select>
                     )}
@@ -1085,7 +1104,7 @@ function GroupCheckout({ group, onDone, onBack }) {
           trưởng nhóm chưa đồng ý; chưa tích thì nút đặt đơn khóa (xem place()). */}
       {consentNeeded && (
         <div style={{ margin: '4px 0 8px' }}>
-          <ConsentCheck checked={consentChecked} onChange={setConsentChecked} />
+          <ConsentCheck checked={consentChecked} onChange={setConsentChecked} marketingChecked={marketingChecked} onMarketingChange={setMarketingChecked} onPolicyVersion={setPolicyVersion} />
         </div>
       )}
 

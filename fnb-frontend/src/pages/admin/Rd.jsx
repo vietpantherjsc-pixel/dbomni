@@ -32,7 +32,7 @@ export default function Rd() {
 
   return (
     <AdminLayout>
-      <div className="p-6 max-w-[1200px] mx-auto">
+      <div className="p-6 w-full">
         <div className="mb-4">
           <h1 className="text-xl font-bold" style={{ color: 'var(--m-ink)' }}>R&D & Hòa vốn</h1>
           <p className="text-sm" style={{ color: 'var(--m-ink-soft)' }}>

@@ -289,7 +289,7 @@ export default function PriceLists() {
     <AdminLayout>
       {/* Vá bố cục 2026-11-15: 900px bó bảng 8 cột → chữ gãy dòng khắp nơi;
           dùng bề rộng chuẩn của các trang bảng rộng (Categories/Products/Promotions = 1200px) */}
-      <div className="p-6 max-w-[1200px] mx-auto">
+      <div className="p-6 w-full">
         <h1 className="text-[22px] font-bold text-[var(--m-ink)] mb-1">Kênh bán hàng</h1>
         <p className="text-sm mb-6" style={{ color: 'var(--m-ink-soft)' }}>
           Thêm/bớt kênh, bật/tắt, kéo-thả hoặc bấm ↑/↓ để sắp xếp. Mỗi món có thể đặt giá riêng cho từng kênh tại form Mặt hàng.
@@ -299,7 +299,7 @@ export default function PriceLists() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
           {[['lists', 'Bảng giá kênh'], ['adjust', 'Đối soát sàn theo tháng']].map(([key, label]) => (
             <button key={key} onClick={() => setPageTab(key)}
-              style={{ padding: '8px 16px', borderRadius: 999, fontWeight: 700, fontSize: 13.5, cursor: 'pointer',
+              style={{ padding: '8px 16px', borderRadius: 2, fontWeight: 700, fontSize: 13.5, cursor: 'pointer',
                 border: '1px solid ' + (pageTab === key ? '#24305E' : '#ddd'),
                 background: pageTab === key ? '#24305E' : '#fff', color: pageTab === key ? '#fff' : '#24305E' }}>
               {label}
@@ -368,12 +368,12 @@ export default function PriceLists() {
                     <button className="text-xs font-semibold mr-2" style={{ minWidth: 36, minHeight: 36, opacity: idx === 0 ? 0.3 : 1 }} disabled={idx === 0} onClick={() => movePl(idx, -1)} title="Lên">↑</button>
                     <button className="text-xs font-semibold mr-2" style={{ minWidth: 36, minHeight: 36, opacity: idx === lists.length - 1 ? 0.3 : 1 }} disabled={idx === lists.length - 1} onClick={() => movePl(idx, 1)} title="Xuống">↓</button>
                     {editing === pl.id ? (
-                      <button className="text-xs font-bold text-green-700 mr-2" onClick={() => saveAll(pl)}>Lưu</button>
+                      <button className="m-act text-green-700 mr-2" onClick={() => saveAll(pl)}>Lưu</button>
                     ) : (
-                      <button className="text-xs font-semibold mr-2 hover:underline" style={{color:'var(--m-primary)'}}
+                      <button className="m-act mr-2 hover:underline" style={{color:'var(--m-primary)'}}
                         onClick={() => startEdit(pl)}>Sửa</button>
                     )}
-                    <button className="text-xs font-semibold hover:underline" style={{color:'var(--m-danger)'}} onClick={() => del(pl)}>Xóa</button>
+                    <button className="m-act hover:underline" style={{color:'var(--m-danger)'}} onClick={() => del(pl)}>Xóa</button>
                   </td>
                 </tr>
                 {editing === pl.id && (

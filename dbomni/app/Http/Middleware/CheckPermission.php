@@ -29,7 +29,7 @@ class CheckPermission
             if ((bool) ($actor->must_change_password ?? false)) {
                 return response()->json([
                     'success' => false,
-                    'code' => 'MUST_CHANGE_PASSWORD',
+                    'code' => 'MUST_CHANGE_PASSWORD', 'error' => 'MUST_CHANGE_PASSWORD',
                     'message' => 'Vui lòng đổi mật khẩu tạm trước khi tiếp tục.',
                 ], 403);
             }
@@ -43,14 +43,14 @@ class CheckPermission
                 if (in_array($permission, PermissionTree::BRANCH_OWNER_REPORT_LEAVES, true)) {
                     return $next($request);
                 }
-                return response()->json(['success' => false, 'message' => 'Tài khoản Chủ Chi Nhánh chỉ được thao tác lương của chi nhánh mình.'], 403);
+                return response()->json(['success' => false, 'code' => 'forbidden', 'error' => 'forbidden', 'message' => 'Tài khoản Chủ Chi Nhánh chỉ được thao tác lương của chi nhánh mình.'], 403);
             }
             return $next($request);
         }
 
         if ($actor instanceof Employee) {
             if (!$actor->is_active) {
-                return response()->json(['success' => false, 'message' => 'Tài khoản nhân viên đã bị khóa.'], 403);
+                return response()->json(['success' => false, 'code' => 'forbidden', 'error' => 'forbidden', 'message' => 'Tài khoản nhân viên đã bị khóa.'], 403);
             }
             $role = $actor->role;
             if ($role && $role->hasPermission($permission)) {
@@ -58,6 +58,6 @@ class CheckPermission
             }
         }
 
-        return response()->json(['success' => false, 'message' => 'Không có quyền truy cập.'], 403);
+        return response()->json(['success' => false, 'code' => 'forbidden', 'error' => 'forbidden', 'message' => 'Không có quyền truy cập.'], 403);
     }
 }

@@ -30,16 +30,36 @@ import { API } from '../../utils/api';
 import { unitsFor, factorOf, trimNum, convertDisplay, snapshotDisplay, lineFromServer, emptyLine, lineToPayload } from '../../utils/recipeUnits'; // Spec định mức đơn vị quy đổi (2026-11-05)
 import { confirmInApp } from '../../utils/confirmInApp'; // Sổ #23: xác nhận nội bộ thay confirm() trình duyệt
 import DateInput from '../../components/DateInput';
+import { stCatIdOf, stFmtQty, stPrevHeadDate, stDmy, drawStocktakePNG, drawStocktakeAllPNG, exportStocktakeCSV } from '../../utils/stocktakeExport';
 import TimeInput from '../../components/TimeInput';
 
 const STOCKTAKE_TYPES = { daily: 'Ngày', weekly: 'Tuần', monthly: 'Tháng', spontaneous: 'Đột xuất', quick_weekly: 'Nhanh tuần' };
 
 // Gói 55 p11ab: đảo tỷ lệ lưu kho (1 mua = 1/X cơ sở) sang chiều tự nhiên (1 cơ sở = X mua) để hiển thị
-// Trả về null nếu rate không hợp lệ
-const invRate = (rate) => {
+// Làm sạch định lượng (2026-12-08): KHÔNG cắt toFixed(4) khi đảo — 1/750 phải ra đúng 750,
+// không ra 750,0188; và giá trị nạp vào form giữ đủ chính xác để khi lưu lại, server đảo
+// ngược về đúng hệ số đã lưu (trước đây lưu form không đổi cũng làm hệ số lệch thêm).
+// Trả về '' nếu rate không hợp lệ.
+const fromDbRate = (rate) => {
     const n = Number(rate);
+    if (!n || n <= 0) return '';
+    const v = 1 / n;
+    const r = Math.round(v);
+    if (Math.abs(v - r) <= 0.01) return r;
+    return Number(v.toFixed(10));
+};
+const invRate = (rate) => {
+    const v = fromDbRate(rate);
+    return v === '' ? null : Number(v).toLocaleString('vi-VN');
+};
+// Câu quy đổi đọc theo neo nguyên: hệ số DB >= 1 (đơn vị quy đổi lớn hơn cơ sở)
+// thì đọc "1 {đơn vị} = {hệ số} {cơ sở}", ngược lại đọc "1 {cơ sở} = X {đơn vị}".
+const unitLineFromDb = (baseName, unitName, dbRate) => {
+    const n = Number(dbRate);
     if (!n || n <= 0) return null;
-    return Number((1 / n).toFixed(4)).toLocaleString('vi-VN');
+    if (n >= 1) return `1 ${unitName} = ${Number(n).toLocaleString('vi-VN')} ${baseName}`;
+    const v = invRate(n);
+    return v ? `1 ${baseName} = ${v} ${unitName}` : null;
 };
 
 // =====================================================================
@@ -51,7 +71,7 @@ export default function Inventory() {
     // Gói 55 p11: đọc section từ URL (/admin/inventory/:section)
     const { section } = useParams();
     // Map URL section → tab key
-    const sectionToTab = { inbound: 'inbound', outbound: 'outbound', transfer: 'transfer', stocktake: 'stocktake' };
+    const sectionToTab = { inbound: 'inbound', outbound: 'outbound', transfer: 'transfer', stocktake: 'stocktake', movements: 'movements' };
     const [tab, setTab] = useState(sectionToTab[section] || 'stock');
     // Gói 55 p11e: đồng bộ tab khi chuyển submenu (React Router tái dùng component)
     useEffect(() => {
@@ -117,13 +137,14 @@ export default function Inventory() {
         outbound: ['Xuất kho', 'Tạo và quản lý phiếu xuất kho.'],
         transfer: ['Chuyển kho', 'Chuyển nguyên liệu giữa các chi nhánh.'],
         stocktake: ['Kiểm kê kho', 'Kiểm kê và cân bằng tồn kho.'],
+        movements: ['Biến động kho', 'Lịch sử biến động tồn kho theo nhật ký biến động.'],
     };
     const [secTitle, secDesc] = sectionTitles[tab] || sectionTitles.stock;
     // C1: các tab thao tác/dữ liệu theo-CN cần 1 CN cụ thể khi đang ở chế độ Tất cả
     // (Nguyên liệu + Chế biến xem tồn theo CN; Nhập/Xuất/Chuyển/Kiểm kê tạo phiếu đóng dấu CN).
     // Tab Loại NL + Định mức BTP là dữ liệu chung toàn chuỗi nên vẫn mở ở chế độ Tất cả.
     const needsBranch = isAllBranches && (
-        tab === 'inbound' || tab === 'outbound' || tab === 'transfer' || tab === 'stocktake'
+        tab === 'inbound' || tab === 'outbound' || tab === 'transfer' || tab === 'stocktake' || tab === 'movements'
         || (tab === 'stock' && (stockSubTab === 'materials' || stockSubTab === 'production'))
     );
 
@@ -169,7 +190,7 @@ export default function Inventory() {
                                 key={key}
                                 onClick={() => setStockSubTab(key)}
                                 className={`px-3 py-3 text-[13px] whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors ${
-                                    stockSubTab === key ? 'border-[#24305E] text-[#24305E] font-medium' : 'border-transparent text-gray-500 hover:text-gray-800'
+                                    stockSubTab === key ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]' : 'border-transparent text-gray-500 hover:text-gray-800'
                                 }`}
                             >
                                 {label}
@@ -208,6 +229,7 @@ export default function Inventory() {
                         {tab === 'outbound' && <OutboundTab materials={materials} onDone={() => fetchAll(effBranchId)} branchId={effBranchId} branches={branches} />}
                         {tab === 'transfer' && <TransferTab materials={materials} branches={branches} branchId={effBranchId} onDone={() => fetchAll(effBranchId)} />}
                         {tab === 'stocktake' && <StocktakeTab materials={materials} categories={categories} onDone={() => fetchAll(effBranchId)} branchId={effBranchId} showAll={branchId === '0'} />}
+                        {tab === 'movements' && <MovementsTab materials={materials} branchId={effBranchId} />}
                         </>
                         )}
                     </div>
@@ -537,7 +559,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
         setUnits((m.units || []).map((u) => ({
             unit_name: u.unit_name,
             conversion_rate: u.conversion_rate && Number(u.conversion_rate) > 0
-                ? Number((1 / Number(u.conversion_rate)).toFixed(4))
+                ? fromDbRate(u.conversion_rate)
                 : '',
         })));
         setNewUnit({ unit_name: '', conversion_rate: '' });
@@ -733,7 +755,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                     <div className="bg-white rounded-t-2xl sm:rounded-2xl w-full max-w-[720px] max-h-[92vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
                             <h3 className="font-bold text-[16px]">{editingId ? 'Sửa nguyên liệu' : 'Thêm nguyên liệu mới'}</h3>
-                            <button onClick={resetForm} className="text-gray-400 hover:text-gray-600 text-2xl leading-none" title="Đóng">×</button>
+                            <button onClick={resetForm} className="text-gray-400 hover:text-gray-600 text-2xl leading-none inline-flex items-center justify-center min-w-[36px] min-h-[36px]" title="Đóng">×</button>
                         </div>
                         <div className="flex-1 overflow-y-auto px-5 py-4">
                     {/* Gói 55 p11m: section Thông tin chung */}
@@ -792,15 +814,22 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                         Đơn vị quy đổi <span className="normal-case font-normal text-gray-400">(1 {form.unit || 'đơn vị cơ sở'} = ? đơn vị mua)</span>
                     </div>
                     <div className="mb-4">
-                        {units.map((u, i) => (
+                        {units.map((u, i) => {
+                            // Đọc theo neo nguyên: tỉ lệ < 1 mà nghịch đảo là số nguyên
+                            // (vd 1 ml = 0,001333 Chai) thì đọc ngược "1 Chai = 750 ml"
+                            const v = Number(u.conversion_rate);
+                            const inv = v > 0 ? 1 / v : 0;
+                            const swapped = v > 0 && v < 1 && Math.abs(inv - Math.round(inv)) <= 0.01;
+                            return (
                             <div key={i} className="flex items-center gap-2 mb-2 text-[13px]">
-                                <span className="font-medium">1 {form.unit}</span>
+                                <span className="font-medium">1 {swapped ? u.unit_name : form.unit}</span>
                                 <span className="text-gray-400">=</span>
-                                <span className="font-medium">{Number(u.conversion_rate).toLocaleString('vi-VN')} {u.unit_name}</span>
+                                <span className="font-medium">{(swapped ? Math.round(inv) : v).toLocaleString('vi-VN')} {swapped ? form.unit : u.unit_name}</span>
                                 <button onClick={() => setUnits(units.filter((_, j) => j !== i))}
-                                    className="text-red-500 text-xs hover:underline ml-1">Xóa</button>
+                                    className="m-act text-red-500 hover:underline ml-1">Xóa</button>
                             </div>
-                        ))}
+                            );
+                        })}
                         {units.length === 0 && <div className="text-[12px] text-gray-400 mb-2">Chưa có đơn vị quy đổi. Nhập theo đơn vị cơ sở.</div>}
                         <div className="flex items-center gap-2">
                             <span className="text-gray-400 text-[13px]">1 {form.unit || '—'} =</span>
@@ -834,7 +863,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                                     <div key={p.link_type + '-' + p.link_id} className="flex items-center justify-between py-1.5 border-b border-gray-50 text-[13px]">
                                         <span className="font-medium">{p.name}</span>
                                         <span className="flex items-center gap-2">
-                                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{p.via}</span>
+                                            <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-blue-50 text-blue-700 border border-blue-200">{p.via}</span>
                                             <button
                                                 onClick={async () => {
                                                     if (!window.confirm(`Hủy liên kết "${p.name}" khỏi nguyên liệu này?`)) return;
@@ -849,7 +878,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                                                     } catch (e) { alert(e.response?.data?.message || 'Hủy liên kết thất bại'); }
                                                 }}
                                                 title="Hủy liên kết"
-                                                className="text-red-400 hover:text-red-600 text-[11px] border border-red-200 rounded-full px-2 py-0.5">
+                                                className="text-red-400 hover:text-red-600 text-[11px] border border-red-200 rounded-[2px] px-2 py-0.5">
                                                 Hủy liên kết
                                             </button>
                                         </span>
@@ -887,7 +916,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                 <div className="flex flex-1 min-w-[280px]">
                     <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}
                         className="border border-gray-300 border-r-0 rounded-l px-3 py-2 text-[13px] bg-white focus:outline-none">
-                        <option value="">Lọc nguyên liệu ▾</option>
+                        <option value="">Lọc nguyên liệu</option>
                         <option value="ok">Còn hàng</option>
                         <option value="low">Sắp hết</option>
                         <option value="out">Hết hàng</option>
@@ -895,7 +924,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                     {/* Gói 55 p11w: lọc theo loại nguyên liệu */}
                     <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)}
                         className="border border-gray-300 border-r-0 px-3 py-2 text-[13px] bg-white focus:outline-none">
-                        <option value="">Tất cả loại ▾</option>
+                        <option value="">Tất cả loại</option>
                         {categories.map((c) => (
                             <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
@@ -947,7 +976,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                         className="px-4 py-2 bg-[#24305E] text-white text-[13px] font-medium rounded-lg hover:bg-[#1B2547] disabled:bg-gray-300">
                         Áp dụng
                     </button>
-                    <button onClick={() => setSelected(new Set())} className="text-[13px] text-gray-500 hover:underline">
+                    <button onClick={() => setSelected(new Set())} className="m-act text-gray-500 hover:underline">
                         Bỏ chọn
                     </button>
                 </div>
@@ -958,8 +987,8 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                     <thead>
                         <tr className="text-left text-gray-500 border-b border-gray-100">
                             <th className="px-3 py-3 font-medium" style={{ width: 40 }}>
-                                <input type="checkbox" checked={filteredStock.length > 0 && selected.size === filteredStock.length}
-                                    onChange={toggleSelectAll} className="w-4 h-4 cursor-pointer" />
+                                <label className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] cursor-pointer -m-1"><input type="checkbox" checked={filteredStock.length > 0 && selected.size === filteredStock.length}
+                                    onChange={toggleSelectAll} className="w-4 h-4 cursor-pointer" /></label>
                             </th>
                             <th className="px-4 py-3 font-medium">Nguyên liệu</th>
                             <th className="px-3 py-3 font-medium">Loại</th>
@@ -975,8 +1004,8 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                         {filteredStock.map((s) => (
                             <tr key={s.material_id} className="border-b border-gray-50 hover:bg-blue-50/40">
                                 <td className="px-3 py-3">
-                                    <input type="checkbox" checked={selected.has(s.material_id)}
-                                        onChange={() => toggleSelect(s.material_id)} className="w-4 h-4 cursor-pointer" />
+                                    <label className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] cursor-pointer -m-1"><input type="checkbox" checked={selected.has(s.material_id)}
+                                        onChange={() => toggleSelect(s.material_id)} className="w-4 h-4 cursor-pointer" /></label>
                                 </td>
                                 <td className="px-4 py-3 font-medium">
                                     <span className="text-[#24305E] cursor-pointer hover:underline" onClick={() => startEdit(s.material_id)}>{s.name}</span>
@@ -985,10 +1014,10 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                                     {(() => {
                                         const m = materials.find((x) => x.id === s.material_id);
                                         const cn = m?.category?.name;
-                                        if (cn) return <span className="px-2 py-0.5 rounded-full text-[11px] border bg-blue-50 text-blue-700 border-blue-200">{cn}</span>;
+                                        if (cn) return <span className="px-2 py-0.5 rounded-[2px] text-[11px] border bg-blue-50 text-blue-700 border-blue-200">{cn}</span>;
                                         // Gói 55: dùng is_semi_finished thay type cũ
-                                        if (m?.is_semi_finished) return <span className="px-2 py-0.5 rounded-full text-[11px] border bg-violet-50 text-violet-700 border-violet-200">Bán thành phẩm</span>;
-                                        return <span className="px-2 py-0.5 rounded-full text-[11px] border bg-gray-50 text-gray-500 border-gray-200">Chưa phân loại</span>;
+                                        if (m?.is_semi_finished) return <span className="px-2 py-0.5 rounded-[2px] text-[11px] border bg-violet-50 text-violet-700 border-violet-200">Bán thành phẩm</span>;
+                                        return <span className="px-2 py-0.5 rounded-[2px] text-[11px] border bg-gray-50 text-gray-500 border-gray-200">Chưa phân loại</span>;
                                     })()}
                                 </td>
                                 <td className="px-3 py-3 text-right font-bold">{Number(s.current_stock).toLocaleString('vi-VN')} {s.unit}</td>
@@ -1000,17 +1029,14 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                                         const m = materials.find((x) => x.id === s.material_id);
                                         const us = m?.units || [];
                                         if (!us.length) return '—';
-                                        const parts = us.map((u) => {
-                                            const v = invRate(u.conversion_rate);
-                                            return v ? `1 ${s.unit} = ${v} ${u.unit_name}` : null;
-                                        }).filter(Boolean);
+                                        const parts = us.map((u) => unitLineFromDb(s.unit, u.unit_name, u.conversion_rate)).filter(Boolean);
                                         return parts.length ? parts.join('; ') : '—';
                                     })()}
                                 </td>
                                 {/* Gói 55 p11aa: cột Tồn kho riêng */}
                                 <td className="px-3 py-3 whitespace-nowrap">
                                     {Number(s.current_stock) <= 0
-                                        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-red-50 text-red-600 border border-red-200">Hết hàng</span>
+                                        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-red-50 text-red-600 border border-red-200">Hết hàng</span>
                                         : s.is_low_stock
                                         ? <span className="text-red-600 font-medium text-xs">⚠ Sắp hết</span>
                                         : <span className="text-emerald-600 text-xs">Ổn định</span>}
@@ -1018,7 +1044,7 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                                 {/* Gói 55 p11aa: cột Trạng thái hoạt động riêng */}
                                 <td className="px-3 py-3 whitespace-nowrap">
                                     <button onClick={() => toggleActive(s)} title="Bật/tắt hoạt động"
-                                        className={`px-2 py-0.5 rounded-full text-[11px] border ${
+                                        className={`px-2 py-0.5 rounded-[2px] text-[11px] border ${
                                             (s.is_active ?? true)
                                                 ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
                                                 : 'bg-gray-100 text-gray-500 border-gray-300'}`}>
@@ -1028,13 +1054,13 @@ function StockTab({ stock, materials, categories, onChange, addSignal, branchId 
                                 <td className="px-4 py-3 text-right whitespace-nowrap">
                                     {/* Gói 55 p11: thao tác kho nhanh −/+ */}
                                     <button onClick={() => quickAdjust(s, -1)} title="Xuất nhanh 1"
-                                        className="w-10 h-10 rounded-full border-[1.5px] border-red-500 text-red-500 font-bold mr-1 hover:bg-red-50">−</button>
+                                        className="w-10 h-10 rounded-[2px] border-[1.5px] border-red-500 text-red-500 font-bold mr-1 hover:bg-red-50">−</button>
                                     <button onClick={() => quickAdjust(s, 1)} title="Nhập nhanh 1"
-                                        className="w-10 h-10 rounded-full border-[1.5px] border-[#24305E] text-[#24305E] font-bold mr-3 hover:bg-blue-50">+</button>
+                                        className="w-10 h-10 rounded-[2px] border-[1.5px] border-[#24305E] text-[#24305E] font-bold mr-3 hover:bg-blue-50">+</button>
                                     <button onClick={() => startEdit(s.material_id)}
-                                        className="text-[#24305E] hover:underline text-[13px] mr-3">Sửa</button>
+                                        className="m-act text-[#24305E] hover:underline mr-1">Sửa</button>
                                     <button onClick={() => delMaterial(s)}
-                                        className="text-red-600 hover:underline text-[13px]">Xóa</button>
+                                        className="m-act text-red-600 hover:underline">Xóa</button>
                                 </td>
                             </tr>
                         ))}
@@ -1065,7 +1091,7 @@ function MaterialBulkEdit({ selectedIds, materials, categories, bulkFields, setB
 
     return (
         <div>
-            <button onClick={onBack} className="text-[13px] font-semibold text-[#24305E] hover:underline mb-2">
+            <button onClick={onBack} className="m-act text-[#24305E] hover:underline mb-2">
                 ‹ Quay lại danh sách nguyên liệu
             </button>
             <h2 className="text-[18px] font-bold">Chỉnh sửa nhanh nguyên liệu</h2>
@@ -1084,12 +1110,12 @@ function MaterialBulkEdit({ selectedIds, materials, categories, bulkFields, setB
                             <span key={key} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium border bg-gray-50 border-gray-200">
                                 {d.label}
                                 <button onClick={() => setBulkFields((fs) => fs.filter((x) => x !== key))}
-                                    className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] hover:bg-red-100 hover:text-red-600" title="Bỏ cột này">✕</button>
+                                    className="w-9 h-9 rounded-[2px] inline-flex items-center justify-center text-[11px] hover:bg-red-100 hover:text-red-600" title="Bỏ cột này">✕</button>
                             </span>
                         );
                     })}
                     <div className="relative">
-                        <button onClick={() => setAddOpen((v) => !v)} className="px-3 py-1.5 text-[12.5px] border border-gray-300 rounded-lg hover:bg-gray-50">+ Thêm cột ▾</button>
+                        <button onClick={() => setAddOpen((v) => !v)} className="px-3 py-1.5 text-[12.5px] border border-gray-300 rounded-lg hover:bg-gray-50 min-h-[36px]">+ Thêm cột ▾</button>
                         {addOpen && (
                             <>
                                 <div className="fixed inset-0 z-30" onClick={() => setAddOpen(false)} />
@@ -1280,27 +1306,27 @@ function InboundTab({ materials, onDone, branchId, branches }) {
                                     <td className="px-2 py-2.5">{r.partner?.name || <span className="text-gray-400">Mua lẻ</span>}</td>
                                     <td className="px-2 py-2.5 text-right font-bold">{vnd(r.grand_total)}đ</td>
                                     <td className="px-2 py-2.5">
-                                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${r.payment_type === 'paid' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                                        <span className={`px-2 py-0.5 rounded-[2px] text-[11px] font-medium ${r.payment_type === 'paid' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
                                             {r.payment_type === 'paid' ? 'Trả ngay' : 'Công nợ'}
                                         </span>
                                     </td>
                                     <td className="px-2 py-2.5">
-                                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${r.status === 'confirmed' ? 'bg-blue-100 text-blue-700' : r.status === 'draft' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>
+                                        <span className={`px-2 py-0.5 rounded-[2px] text-[11px] font-medium ${r.status === 'confirmed' ? 'bg-blue-100 text-blue-700' : r.status === 'draft' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>
                                             {r.status === 'confirmed' ? 'Đã nhập' : r.status === 'draft' ? (r.created_by_employee_id ? 'Chờ duyệt' : 'Nháp') : 'Đã hủy'}
                                         </span>
                                     </td>
                                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                                        <button onClick={() => openDetail(r.id)} className="text-[#24305E] text-[12px] font-medium mr-3">Xem</button>
+                                        <button onClick={() => openDetail(r.id)} className="m-act text-[#24305E] mr-1">Xem</button>
                                         {/* K-R1: duyệt/hủy phiếu nháp */}
                                         {r.status === 'draft' && (
                                             <>
-                                                <button onClick={() => approveReceipt(r.id)} disabled={isOwnByUser(r.created_by_user_id)} className="text-green-600 text-[12px] font-medium mr-3 disabled:opacity-40">Duyệt</button>
-                                                <button onClick={() => cancelReceipt(r.id)} disabled={isOwnByUser(r.created_by_user_id)} className="text-red-500 text-[12px] disabled:opacity-40">Hủy</button>
+                                                <button onClick={() => approveReceipt(r.id)} disabled={isOwnByUser(r.created_by_user_id)} className="m-act text-green-600 mr-1 disabled:opacity-40">Duyệt</button>
+                                                <button onClick={() => cancelReceipt(r.id)} disabled={isOwnByUser(r.created_by_user_id)} className="m-act text-red-500 disabled:opacity-40">Hủy</button>
                                                 {isOwnByUser(r.created_by_user_id) && <div className="text-[11px] text-amber-700 font-medium">Bạn là người tạo — cần người khác duyệt</div>}
                                             </>
                                         )}
                                         {r.status === 'confirmed' && (
-                                            <button onClick={() => cancelReceipt(r.id)} className="text-red-500 text-[12px]">Hủy</button>
+                                            <button onClick={() => cancelReceipt(r.id)} className="m-act text-red-500">Hủy</button>
                                         )}
                                     </td>
                                 </tr>
@@ -1506,7 +1532,7 @@ function ReceiptForm({ materials, suppliers, branchId, prefill, onClose, onDone 
                             <div className="text-[12px] text-gray-500 mb-1">Thuế suất (%)</div>
                             <div className="flex gap-1">
                                 {[0, 8, 10].map((r) => (
-                                    <button key={r} onClick={() => setTaxRate(r)} className={`px-3 py-1.5 rounded text-[12px] border ${rate === r ? 'bg-[#24305E] text-white border-[#24305E]' : 'border-gray-300'}`}>{r}%</button>
+                                    <button key={r} onClick={() => setTaxRate(r)} className={`px-3 py-1.5 rounded text-[12px] border min-h-[36px] ${rate === r ? 'bg-[#24305E] text-white border-[#24305E]' : 'border-gray-300'}`}>{r}%</button>
                                 ))}
                                 <input type="number" min="0" max="100" value={taxRate} onChange={(e) => setTaxRate(e.target.value)} className={inp + ' w-16 text-right'} />
                             </div>
@@ -1601,7 +1627,7 @@ function ReceiptDetail({ receipt, suppliers, editing, setEditing, onClose, onDon
                 <div className="p-5 pb-3 shrink-0 flex items-center justify-between">
                     <h2 className="font-bold text-[16px]">Phiếu {r.code}</h2>
                     {r.status === 'confirmed' && !editing && (
-                        <button onClick={() => setEditing(true)} className="text-[#24305E] text-[13px] font-medium">✎ Sửa</button>
+                        <button onClick={() => setEditing(true)} className="m-act text-[#24305E]">✎ Sửa</button>
                     )}
                 </div>
                 <div className="flex-1 overflow-y-auto px-5 pb-4">
@@ -1674,7 +1700,7 @@ function ReceiptDetail({ receipt, suppliers, editing, setEditing, onClose, onDon
                             {form.items.map((l) => (
                                 <div key={l.id} className="border border-gray-200 rounded p-3">
                                     <div className="font-medium text-[13px] mb-2">{l.name}
-                                        {l.touched && <span className="ml-2 text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">đã xuất dùng — không sửa SL</span>}
+                                        {l.touched && <span className="ml-2 text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded-[2px]">đã xuất dùng — không sửa SL</span>}
                                     </div>
                                     <div className="grid grid-cols-3 gap-2">
                                         <label className="block">
@@ -1800,13 +1826,13 @@ function TransferTab({ materials, branches, branchId, onDone }) {
                                     </td>
                                     <td className="px-2 py-2.5 text-right font-bold">{vnd(t.total_cost)}đ</td>
                                     <td className="px-2 py-2.5">
-                                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${stLabel[t.status]?.[1] || ''}`}>{stLabel[t.status]?.[0] || t.status}</span>
+                                        <span className={`px-2 py-0.5 rounded-[2px] text-[11px] font-medium ${stLabel[t.status]?.[1] || ''}`}>{stLabel[t.status]?.[0] || t.status}</span>
                                     </td>
                                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                                         {t.status === 'draft' && (
                                             <>
-                                                <button onClick={() => doConfirm(t.id)} disabled={isOwnByUser(t.created_by_user_id ?? t.requested_by)} className="text-green-600 text-[12px] font-medium mr-3 disabled:opacity-40">✓ Chốt</button>
-                                                <button onClick={() => doCancel(t.id)} disabled={isOwnByUser(t.created_by_user_id ?? t.requested_by)} className="text-red-500 text-[12px] disabled:opacity-40">Hủy</button>
+                                                <button onClick={() => doConfirm(t.id)} disabled={isOwnByUser(t.created_by_user_id ?? t.requested_by)} className="m-act text-green-600 mr-1 disabled:opacity-40">✓ Chốt</button>
+                                                <button onClick={() => doCancel(t.id)} disabled={isOwnByUser(t.created_by_user_id ?? t.requested_by)} className="m-act text-red-500 disabled:opacity-40">Hủy</button>
                                                 {isOwnByUser(t.created_by_user_id ?? t.requested_by) && <div className="text-[11px] text-amber-700 font-medium">Bạn là người tạo — cần người khác duyệt</div>}
                                             </>
                                         )}
@@ -2006,7 +2032,7 @@ function MaterialPicker({ materials, categories, onSelect, onClose, multi = fals
                 <div className="p-4 pb-3 shrink-0 border-b border-gray-100">
                     <div className="flex items-center justify-between mb-3">
                         <h3 className="font-bold text-[15px]">Chọn nguyên liệu</h3>
-                        <button onClick={onClose} className="text-gray-400 text-xl leading-none">×</button>
+                        <button onClick={onClose} className="text-gray-400 text-xl leading-none inline-flex items-center justify-center min-w-[36px] min-h-[36px]">×</button>
                     </div>
                     <div className="relative">
                         <SearchInput value={search} onChange={(e) => setSearch(e.target.value)}
@@ -2276,17 +2302,17 @@ function CategoryTab({ categories, onChange }) {
                                 <td className="px-4 py-3 text-right whitespace-nowrap">
                                     {editingId === c.id ? (
                                         <>
-                                            <button onClick={() => saveEdit(c.id)} className="text-xs font-bold text-green-700 mr-2">Lưu</button>
-                                            <button onClick={cancelEdit} className="text-xs text-gray-500 mr-2">Hủy</button>
+                                            <button onClick={() => saveEdit(c.id)} className="m-act text-green-700 mr-2">Lưu</button>
+                                            <button onClick={cancelEdit} className="m-act text-gray-500 mr-2">Hủy</button>
                                         </>
                                     ) : (
-                                        <button onClick={() => startEdit(c)} className="text-xs font-semibold mr-2 text-[#24305E] hover:underline">Sửa</button>
+                                        <button onClick={() => startEdit(c)} className="m-act mr-2 text-[#24305E] hover:underline">Sửa</button>
                                     )}
                                     <button onClick={() => move(i, -1)} disabled={i === 0} title="Lên"
-                                        className="text-xs font-bold mr-1 px-1.5 py-0.5 border rounded disabled:opacity-30">↑</button>
+                                        className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-xs font-bold mr-1 px-1.5 border rounded disabled:opacity-30">↑</button>
                                     <button onClick={() => move(i, 1)} disabled={i === sorted.length - 1} title="Xuống"
-                                        className="text-xs font-bold mr-2 px-1.5 py-0.5 border rounded disabled:opacity-30">↓</button>
-                                    <button onClick={() => del(c)} className="text-xs font-semibold text-red-600 hover:underline">Xóa</button>
+                                        className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-xs font-bold mr-2 px-1.5 border rounded disabled:opacity-30">↓</button>
+                                    <button onClick={() => del(c)} className="m-act text-red-600 hover:underline">Xóa</button>
                                 </td>
                             </tr>
                         ))}
@@ -2306,120 +2332,7 @@ function CategoryTab({ categories, onChange }) {
 // lịch sử kiểm kho lưu trong admin (bảng stocktakes + stocktake_items).
 // Gói 22: nhóm kiểm kho ĐỘNG theo loại danh mục nguyên liệu (thay 3 nhóm cứng).
 // catId = material_category_id; 0 = "Chưa phân loại".
-const stCatIdOf = (material) => material?.material_category_id ?? 0;
-const stSlug = (str) => String(str || '').toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'nhom';
-
-// Gói 36: dùng fmtDate/fmtTime từ utils/format (đã thay mọi chỗ dùng stFmtDateVN).
-const stFmtQty = (n) => {
-    const v = Math.round(Number(n) * 100) / 100;
-    return v.toLocaleString('vi-VN');
-};
-const stWrapText = (ctx, text, maxW) => {
-    const words = String(text).split(' ');
-    const lines = [];
-    let line = '';
-    words.forEach((w) => {
-        const t = line ? line + ' ' + w : w;
-        if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; }
-        else line = t;
-    });
-    if (line) lines.push(line);
-    return lines;
-};
-
-// Vẽ biên bản PNG cho 1 nhóm loại nguyên liệu (port từ demo v4 đã chốt, Gói 22: nhóm động + tên CN)
-const drawStocktakePNG = (sess, group) => {
-    const g = group;
-    const rows = sess.rows.filter((r) => r.catId === g.id);
-    const W = 1000, pad = 44;
-    const dtStr = fmtDate(sess.date) + ' — ' + fmtTime(sess.time);
-    let m = 0, s = 0, sh = 0;
-    rows.forEach((r) => { if (r.d === 0) m++; else if (r.d > 0) s++; else sh++; });
-
-    const cv = document.createElement('canvas');
-    const ctx = cv.getContext('2d');
-    const headerH = 196, infoH = 150, colH = 44, rowH = 46;
-    const tableW = W - pad * 2;
-    const cols = [46, 420, 120, 120, 206];
-    const H = headerH + infoH + colH + rows.length * rowH + 210;
-    cv.width = W; cv.height = H;
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-
-    // Header navy + tên nhóm
-    ctx.fillStyle = '#24305E'; ctx.fillRect(0, 0, W, headerH);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff'; ctx.font = '600 22px Inter, Arial, sans-serif';
-    ctx.fillText('DAYBREAK TEA & COFFEE', W / 2, 40);
-    ctx.fillStyle = '#F5A623'; ctx.font = '700 30px Inter, Arial, sans-serif';
-    ctx.fillText('KIỂM KHO — ' + g.name.toUpperCase(), W / 2, 88);
-    ctx.strokeStyle = '#F5A623'; ctx.lineWidth = 2;
-    ctx.strokeRect(W / 2 - 260, 108, 520, 64);
-    ctx.fillStyle = '#F5A623'; ctx.font = '400 15px Inter, Arial, sans-serif';
-    ctx.fillText('NGÀY — GIỜ KIỂM', W / 2, 132);
-    ctx.fillStyle = '#ffffff'; ctx.font = '700 26px Inter, Arial, sans-serif';
-    ctx.fillText(dtStr, W / 2, 160);
-
-    // Thông tin nhóm (Gói 22: thêm tên chi nhánh)
-    let y = headerH + 36;
-    ctx.textAlign = 'left'; ctx.fillStyle = '#1f2430'; ctx.font = '400 20px Inter, Arial, sans-serif';
-    ctx.fillText('Chi nhánh: ' + (sess.branchName || '—'), pad, y); y += 34;
-    ctx.fillText('Người kiểm: ' + sess.checker, pad, y); y += 34;
-    ctx.fillText('Số dòng: ' + rows.length + '   ·   Khớp: ' + m + '   ·   Thừa: ' + s + '   ·   Thiếu: ' + sh, pad, y);
-    y += 24;
-
-    // Header bảng
-    ctx.fillStyle = '#24305E'; ctx.fillRect(pad, y, tableW, colH);
-    ctx.fillStyle = '#ffffff'; ctx.font = '700 17px Inter, Arial, sans-serif';
-    const heads = ['STT', 'Mặt hàng', 'Tồn LT', 'Tồn TT', 'Chênh lệch'];
-    let cx = pad;
-    heads.forEach((h, i) => { ctx.fillText(h, cx + 10, y + 29); cx += cols[i]; });
-    y += colH;
-
-    rows.forEach((r, idx) => {
-        const stt = idx + 1;
-        if (stt % 2 === 0) { ctx.fillStyle = '#fafbfc'; ctx.fillRect(pad, y, tableW, rowH); }
-        ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(pad, y + rowH); ctx.lineTo(pad + tableW, y + rowH); ctx.stroke();
-        ctx.fillStyle = '#1f2430'; ctx.font = '400 17px Inter, Arial, sans-serif';
-        let bx = pad;
-        ctx.fillText(String(stt), bx + 10, y + 30); bx += cols[0];
-        const lines = stWrapText(ctx, r.name + ' (' + r.unit + ')', cols[1] - 16);
-        ctx.font = '700 16px Inter, Arial, sans-serif';
-        lines.slice(0, 2).forEach((ln, li) => ctx.fillText(ln, bx + 10, y + 22 + li * 20));
-        ctx.font = '400 17px Inter, Arial, sans-serif';
-        bx += cols[1];
-        ctx.fillText(stFmtQty(r.system), bx + 10, y + 30); bx += cols[2];
-        ctx.fillText(stFmtQty(r.counted), bx + 10, y + 30); bx += cols[3];
-        ctx.fillStyle = r.d === 0 ? '#6b7280' : (r.d > 0 ? '#16a34a' : '#dc2626');
-        ctx.font = '700 17px Inter, Arial, sans-serif';
-        ctx.fillText(r.d === 0 ? '0' : (r.d > 0 ? '+' : '') + stFmtQty(r.d) + ' ' + r.unit, bx + 10, y + 30);
-        ctx.font = '400 17px Inter, Arial, sans-serif';
-        y += rowH;
-    });
-
-    // Chữ ký
-    y += 30;
-    ctx.fillStyle = '#1f2430'; ctx.font = '400 18px Inter, Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Người kiểm', W * 0.25, y);
-    ctx.fillText('Quản lý', W * 0.75, y);
-    ctx.strokeStyle = '#6b7280'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(W * 0.25 - 140, y + 10); ctx.lineTo(W * 0.25 + 140, y + 70); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(W * 0.75 - 140, y + 10); ctx.lineTo(W * 0.75 + 140, y + 70); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = '400 15px Inter, Arial, sans-serif'; ctx.fillStyle = '#6b7280';
-    ctx.fillText('(Ký, ghi rõ họ tên)', W * 0.25, y + 96);
-    ctx.fillText('(Ký, ghi rõ họ tên)', W * 0.75, y + 96);
-    y += 120;
-    ctx.font = '400 14px Inter, Arial, sans-serif';
-    ctx.fillText('Ảnh biên bản nhóm "' + g.name + '" — dùng để lưu hồ sơ / in.', W / 2, y);
-
-    const a = document.createElement('a');
-    a.download = 'kiem-kho-' + stSlug(g.name) + '-' + sess.date + '-' + String(sess.time).replace(':', '') + '.png';
-    a.href = cv.toDataURL('image/png');
-    document.body.appendChild(a); a.click(); a.remove();
-};
+// Hàm vẽ/xuất biên bản: utils/stocktakeExport.js (dùng chung Admin + Hub).
 
 function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
     const [list, setList] = useState([]);
@@ -2519,6 +2432,8 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                             unit: it.material?.unit || '',
                             system, counted,
                             d: Math.round((counted - system) * 100) / 100,
+                            prevQty: it.prev_counted_qty ?? null, // Bổ sung 2026-12-08: đối chiếu lần kiểm gần nhất
+                            prevDate: it.prev_checked_date ?? null,
                         };
                     }),
                 };
@@ -2526,6 +2441,35 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                 setReceipt(sess);
             }
         } catch (err) { alert('Tải biên bản thất bại'); }
+    };
+
+    // Vá 2026-12-19: xuất ảnh ngay từ danh sách phiếu đã chốt (trước đây
+    // chỉ có trong màn biên bản sau khi bấm Xem, ngài không thấy chỗ xuất)
+    const exportFromList = async (id) => {
+        try {
+            const res = await axios.get(API + '/stocktakes/' + id);
+            if (!res.data?.success) { alert('Không xuất được ảnh biên bản.'); return; }
+            const d = res.data.data;
+            const dt = d.checked_at ? new Date(d.checked_at) : new Date(d.created_at);
+            const p = (x) => String(x).padStart(2, '0');
+            drawStocktakeAllPNG({
+                id: d.id,
+                date: dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate()),
+                time: p(dt.getHours()) + ':' + p(dt.getMinutes()),
+                checker: d.user?.name || '—',
+                branchName: d.branch?.name || '—',
+                groups: groups,
+                rows: (d.items || []).map((it) => {
+                    const counted = it.counted_qty == null ? 0 : Number(it.counted_qty);
+                    const system = Number(it.system_qty);
+                    return {
+                        catId: stCatIdOf(it.material), name: it.material?.name || '—', unit: it.material?.unit || '',
+                        system, counted, d: Math.round((counted - system) * 100) / 100,
+                        prevQty: it.prev_counted_qty ?? null, prevDate: it.prev_checked_date ?? null,
+                    };
+                }),
+            });
+        } catch (err) { alert('Không xuất được ảnh biên bản.'); }
     };
 
     const handleSaveCounts = async () => {
@@ -2574,6 +2518,8 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                         name: r.name, unit: r.unit,
                         system: r.system_qty, counted: r.counted_qty,
                         d: Math.round(Number(r.diff) * 100) / 100,
+                        prevQty: r.prev_counted_qty ?? null, // Bổ sung 2026-12-08: đối chiếu lần kiểm gần nhất
+                        prevDate: r.prev_checked_date ?? null,
                     })),
                 };
                 setDetail(null);
@@ -2590,7 +2536,7 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
         const diffN = receipt.rows.filter((r) => r.d !== 0).length;
         return (
             <div>
-                <button onClick={() => { setReceipt(null); fetchList(); }} className="text-[13px] text-gray-500 hover:underline mb-3">← Về danh sách kiểm kho</button>
+                <button onClick={() => { setReceipt(null); fetchList(); }} className="m-act text-gray-500 hover:underline mb-3">← Về danh sách kiểm kho</button>
                 <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 max-w-3xl">
                     <div className="text-center mb-4">
                         <div className="text-[12px] tracking-widest text-gray-400">DAYBREAK TEA & COFFEE</div>
@@ -2602,33 +2548,58 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                         <div className="text-[13px] text-gray-600 mt-1">Chi nhánh: <b>{receipt.branchName}</b></div>
                         <div className="text-[13px] text-gray-600 mt-2">Người kiểm: <b>{receipt.checker}</b> · {total} dòng · <span className={diffN ? 'text-red-600 font-medium' : 'text-emerald-600'}>{diffN} dòng lệch</span></div>
                     </div>
+                    {/* Bổ sung 2026-12-08 (hạng mục 2 + 3): ảnh gộp toàn phiếu là ảnh chính lưu hồ sơ + xuất Excel */}
+                    <div className="flex flex-wrap items-center gap-2 mb-5">
+                        <button onClick={() => drawStocktakeAllPNG(receipt)}
+                            className="px-4 min-h-[44px] text-[13.5px] font-bold text-white bg-[#24305E] rounded hover:bg-[#1a2347]">
+                            ⬇ Tải ảnh toàn phiếu
+                        </button>
+                        <button onClick={() => exportStocktakeCSV(receipt)}
+                            className="px-4 min-h-[44px] text-[13.5px] font-semibold text-[#24305E] bg-white border border-[#24305E] rounded hover:bg-[#eef1f8]">
+                            ⬇ Xuất Excel
+                        </button>
+                    </div>
                     {(receipt.groups || []).map((g) => {
                         const rows = receipt.rows.filter((r) => r.catId === g.id);
                         if (rows.length === 0) return null;
+                        const headDate = stPrevHeadDate(rows);
                         return (
                             <div key={g.id} className="mb-5">
                                 <div className="flex items-center justify-between mb-2">
                                     <h4 className="font-semibold text-[14px] text-[#24305E]">▸ {g.name} ({rows.length})</h4>
                                     <button onClick={() => drawStocktakePNG(receipt, g)}
-                                        className="px-3 py-1.5 text-[12px] font-medium text-white bg-[#24305E] rounded hover:bg-[#1a2347]">
+                                        className="px-3 py-1.5 text-[12px] font-medium text-white bg-[#24305E] rounded hover:bg-[#1a2347] min-h-[36px]">
                                         ⬇ Tải ảnh: {g.name}
                                     </button>
                                 </div>
                                 <div className="overflow-x-auto border border-gray-100 rounded">
-                                    <table className="w-full text-[13px] min-w-[520px]">
+                                    <table className="w-full text-[13px] min-w-[640px] table-fixed">
+                                        <colgroup>
+                                            <col style={{ width: '6%' }} /><col style={{ width: '34%' }} /><col style={{ width: '13%' }} />
+                                            <col style={{ width: '15%' }} /><col style={{ width: '15%' }} /><col style={{ width: '17%' }} />
+                                        </colgroup>
                                         <thead>
                                             <tr className="text-left text-gray-500 border-b border-gray-100 bg-gray-50">
+                                                <th className="px-3 py-2 font-medium">STT</th>
                                                 <th className="px-3 py-2 font-medium">Mặt hàng</th>
                                                 <th className="px-3 py-2 font-medium text-right">Tồn LT</th>
-                                                <th className="px-3 py-2 font-medium text-right">Tồn TT</th>
+                                                <th className="px-3 py-2 font-medium text-right">Tồn TT ngày {headDate ? stDmy(headDate) : '—'}</th>
+                                                <th className="px-3 py-2 font-medium text-right">Tồn TT hôm nay</th>
                                                 <th className="px-3 py-2 font-medium text-right">Chênh lệch</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {rows.map((r, i) => (
                                                 <tr key={i} className="border-b border-gray-50">
+                                                    <td className="px-3 py-2 text-gray-400">{i + 1}</td>
                                                     <td className="px-3 py-2"><b>{r.name}</b> <span className="text-gray-400 text-xs">({r.unit})</span></td>
                                                     <td className="px-3 py-2 text-right">{stFmtQty(r.system)}</td>
+                                                    <td className="px-3 py-2 text-right bg-gray-50 text-gray-500">
+                                                        {r.prevQty === null || r.prevQty === undefined ? '—' : stFmtQty(r.prevQty)}
+                                                        {r.prevDate && headDate && r.prevDate !== headDate && (
+                                                            <div className="text-[11px] text-gray-400">{stDmy(r.prevDate)}</div>
+                                                        )}
+                                                    </td>
                                                     <td className="px-3 py-2 text-right">{stFmtQty(r.counted)}</td>
                                                     <td className={'px-3 py-2 text-right font-medium ' + (r.d === 0 ? 'text-gray-400' : r.d > 0 ? 'text-emerald-600' : 'text-red-600')}>
                                                         {r.d === 0 ? '0' : (r.d > 0 ? '+' : '') + stFmtQty(r.d)}
@@ -2666,9 +2637,9 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                 <div className="flex items-center justify-between mb-3">
                     <h3 className="font-semibold text-[14px]">
                         Phiếu kiểm kê #{detail.id} — Kiểm kê {STOCKTAKE_TYPES[detail.type]?.toLowerCase()}
-                        <span className="ml-2 px-2 py-0.5 rounded-full text-[11px] bg-amber-50 text-amber-700 border border-amber-200">Đang kiểm</span>
+                        <span className="ml-2 px-2 py-0.5 rounded-[2px] text-[11px] bg-amber-50 text-amber-700 border border-amber-200">Đang kiểm</span>
                     </h3>
-                    <button onClick={() => setDetail(null)} className="text-[13px] text-gray-500 hover:underline">← Danh sách</button>
+                    <button onClick={() => setDetail(null)} className="m-act text-gray-500 hover:underline">← Danh sách</button>
                 </div>
 
                 <div className="bg-white border border-gray-200 rounded-lg p-4 mb-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2689,8 +2660,8 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                 <div className="flex items-center justify-between mb-2 text-[13px]">
                     <span className="text-gray-600">Tiến độ: <b className="text-[#24305E]">{doneCount}/{total}</b></span>
                 </div>
-                <div className="h-2 bg-gray-100 rounded-full mb-3 overflow-hidden">
-                    <div className="h-full bg-[#F5A623] rounded-full transition-all" style={{ width: (total ? doneCount / total * 100 : 0) + '%' }} />
+                <div className="h-2 bg-gray-100 rounded-[2px] mb-3 overflow-hidden">
+                    <div className="h-full bg-[#F5A623] rounded-[2px] transition-all" style={{ width: (total ? doneCount / total * 100 : 0) + '%' }} />
                 </div>
 
                 <div className="flex gap-2 mb-3 overflow-x-auto">
@@ -2715,8 +2686,9 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                             <tr className="text-left text-gray-500 border-b border-gray-200 bg-gray-50">
                                 <th className="px-3 py-2.5 font-medium">Nguyên liệu</th>
                                 <th className="px-3 py-2.5 font-medium text-right">Tồn LT</th>
+                                <th className="px-3 py-2.5 font-medium text-right">Tồn TT ngày {(() => { const hd = stPrevHeadDate(groupItems(curCat).map((it) => ({ prevDate: it.prev_checked_date }))); return hd ? stDmy(hd) : '—'; })()}</th>
+                                <th className="px-3 py-2.5 font-medium text-right" style={{ width: 150 }}>Tồn TT hôm nay</th>
                                 <th className="px-3 py-2.5 font-medium text-right">Chênh lệch</th>
-                                <th className="px-3 py-2.5 font-medium text-right" style={{ width: 150 }}>Tồn thực tế</th>
                                 <th className="px-3 py-2.5 font-medium text-right" style={{ width: 110 }}>Trạng thái</th>
                             </tr>
                         </thead>
@@ -2730,8 +2702,11 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                                             <div className="text-[11px] text-gray-400">Đơn vị: {it.material?.unit}</div>
                                         </td>
                                         <td className="px-3 py-2 text-right font-medium">{stFmtQty(it.system_qty)}</td>
-                                        <td className={'px-3 py-2 text-right font-medium ' + (d == null ? 'text-gray-300' : d === 0 ? 'text-gray-400' : d > 0 ? 'text-emerald-600' : 'text-red-600')}>
-                                            {d == null ? '—' : (d > 0 ? '+' : '') + stFmtQty(d)}
+                                        <td className="px-3 py-2 text-right bg-gray-50 text-gray-500">
+                                            {it.prev_counted_qty === null || it.prev_counted_qty === undefined ? '—' : stFmtQty(it.prev_counted_qty)}
+                                            {it.prev_checked_date && (() => { const hd = stPrevHeadDate(groupItems(curCat).map((x) => ({ prevDate: x.prev_checked_date }))); return hd && it.prev_checked_date !== hd; })() && (
+                                                <div className="text-[11px] text-gray-400">{stDmy(it.prev_checked_date)}</div>
+                                            )}
                                         </td>
                                         <td className="px-3 py-2">
                                             <input type="number" min="0" step="any" inputMode="decimal"
@@ -2740,20 +2715,23 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                                                 placeholder="Nhập SL"
                                                 className="w-full px-2 py-1.5 text-[14px] border border-gray-300 rounded text-right focus:outline-none focus:border-[#24305E]" />
                                         </td>
+                                        <td className={'px-3 py-2 text-right font-medium ' + (d == null ? 'text-gray-300' : d === 0 ? 'text-gray-400' : d > 0 ? 'text-emerald-600' : 'text-red-600')}>
+                                            {d == null ? '—' : (d > 0 ? '+' : '') + stFmtQty(d)}
+                                        </td>
                                         <td className="px-3 py-2 text-right">
                                             {d == null
-                                                ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-500">Chưa kiểm</span>
+                                                ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-gray-100 text-gray-500">Chưa kiểm</span>
                                                 : d === 0
-                                                    ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-500">Khớp</span>
+                                                    ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-gray-100 text-gray-500">Khớp</span>
                                                     : d > 0
-                                                        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">Thừa</span>
-                                                        : <span className="px-2 py-0.5 rounded-full text-[11px] bg-red-50 text-red-600 border border-red-200">Thiếu</span>}
+                                                        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">Thừa</span>
+                                                        : <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-red-50 text-red-600 border border-red-200">Thiếu</span>}
                                         </td>
                                     </tr>
                                 );
                             })}
                             {groupItems(curCat).length === 0 && (
-                                <tr><td colSpan={5} className="px-3 py-8 text-center text-gray-400">Nhóm này chưa có nguyên liệu.</td></tr>
+                                <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-400">Nhóm này chưa có nguyên liệu.</td></tr>
                             )}
                         </tbody>
                     </table>
@@ -2836,18 +2814,19 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                                 <td className="px-3 py-3 text-right">{s.total_items ?? '—'}</td>
                                 <td className="px-3 py-3">
                                     {(s.diff_items ?? 0) === 0
-                                        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">Khớp hết</span>
-                                        : <span className="px-2 py-0.5 rounded-full text-[11px] bg-red-50 text-red-600 border border-red-200">{s.diff_items} dòng lệch</span>}
+                                        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">Khớp hết</span>
+                                        : <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-red-50 text-red-600 border border-red-200">{s.diff_items} dòng lệch</span>}
                                 </td>
                                 <td className="px-3 py-3">
                                     {s.status === 'confirmed'
-                                        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">Đã chốt</span>
-                                        : <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-50 text-amber-700 border border-amber-200">Đang kiểm</span>}
+                                        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">Đã chốt</span>
+                                        : <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-amber-50 text-amber-700 border border-amber-200">Đang kiểm</span>}
                                 </td>
                                 <td className="px-4 py-3 text-right whitespace-nowrap">
                                     {s.status === 'confirmed'
-                                        ? <button onClick={() => openReceipt(s.id)} className="text-[#24305E] hover:underline text-[13px]">Xem</button>
-                                        : <button onClick={() => openDetail(s.id)} className="text-[#24305E] hover:underline text-[13px]">Tiếp tục kiểm</button>}
+                                        ? <><button onClick={() => openReceipt(s.id)} className="m-act text-[#24305E] hover:underline">Xem biên bản</button>
+                                            <button onClick={() => exportFromList(s.id)} className="m-act text-[#24305E] hover:underline ml-3">⬇ Xuất ảnh</button></>
+                                        : <button onClick={() => openDetail(s.id)} className="m-act text-[#24305E] hover:underline">Tiếp tục kiểm</button>}
                                 </td>
                             </tr>
                         ))}
@@ -2856,6 +2835,128 @@ function StocktakeTab({ materials, categories, onDone, branchId, showAll }) {
                         )}
                     </tbody>
                 </table>
+            </div>
+        </div>
+    );
+}
+
+// ================= TAB BIẾN ĐỘNG KHO (Spec bổ sung kiểm kho 2026-12-08, hạng mục 4) =================
+// Đọc GET /stock-movements: tồn sau biến động + người thực hiện đều là số
+// SUY DIỄN phía server (không có cột lưu sẵn) — ghi chú chân bảng là nguyên
+// văn spec, không sửa chữ.
+const MOVEMENT_TYPE_OPTIONS = [
+    ['', 'Tất cả loại'],
+    ['nhap', 'Nhập'],
+    ['xuat', 'Xuất'],
+    ['chuyen_di', 'Chuyển đi'],
+    ['chuyen_den', 'Chuyển đến'],
+    ['dieu_chinh_kiem_ke', 'Điều chỉnh kiểm kê'],
+    ['che_bien', 'Chế biến'],
+    ['khac', 'Khác'],
+];
+function MovementsTab({ materials, branchId }) {
+    const [rows, setRows] = useState([]);
+    const [meta, setMeta] = useState(null);
+    const [page, setPage] = useState(1);
+    const [loading, setLoading] = useState(false);
+    const [loadErr, setLoadErr] = useState('');
+    const [fMat, setFMat] = useState('');
+    const [fFrom, setFFrom] = useState('');
+    const [fTo, setFTo] = useState('');
+    const [fType, setFType] = useState('');
+
+    const fetchRows = async (pg) => {
+        if (!branchId) return;
+        setLoading(true); setLoadErr('');
+        try {
+            const params = { branch_id: branchId, page: pg, per_page: 50 };
+            if (fMat) params.material_id = fMat;
+            if (fFrom) params.from = fFrom;
+            if (fTo) params.to = fTo;
+            if (fType) params.type = fType;
+            const res = await axios.get(API + '/stock-movements', { params });
+            if (res.data?.success) { setRows(res.data.data || []); setMeta(res.data.meta || null); }
+        } catch (err) { setLoadErr(err.response?.data?.message || 'Không tải được lịch sử biến động.'); }
+        finally { setLoading(false); }
+    };
+    useEffect(() => { setPage(1); fetchRows(1); }, [branchId, fMat, fFrom, fTo, fType]); // eslint-disable-line react-hooks/exhaustive-deps
+    const goPage = (pg) => { setPage(pg); fetchRows(pg); };
+
+    const selCls = "px-3 min-h-[40px] text-[13.5px] border border-gray-300 rounded bg-white focus:outline-none focus:border-[#24305E]";
+    return (
+        <div>
+            <div className="flex flex-wrap items-end gap-2 mb-3">
+                <label className="text-[12.5px] text-gray-500">Nguyên liệu
+                    <select value={fMat} onChange={(e) => setFMat(e.target.value)} className={selCls + ' block mt-1 min-w-[200px]'}>
+                        <option value="">Tất cả nguyên liệu</option>
+                        {(materials || []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                </label>
+                <label className="text-[12.5px] text-gray-500">Từ ngày
+                    <span className="block mt-1"><DateInput value={fFrom} onChange={(v) => setFFrom(v)} className="px-3 min-h-[40px] text-[13.5px] border border-gray-300 rounded focus:outline-none focus:border-[#24305E]" /></span>
+                </label>
+                <label className="text-[12.5px] text-gray-500">Đến ngày
+                    <span className="block mt-1"><DateInput value={fTo} onChange={(v) => setFTo(v)} className="px-3 min-h-[40px] text-[13.5px] border border-gray-300 rounded focus:outline-none focus:border-[#24305E]" /></span>
+                </label>
+                <label className="text-[12.5px] text-gray-500">Loại biến động
+                    <select value={fType} onChange={(e) => setFType(e.target.value)} className={selCls + ' block mt-1'}>
+                        {MOVEMENT_TYPE_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                    </select>
+                </label>
+                {(fMat || fFrom || fTo || fType) && (
+                    <button onClick={() => { setFMat(''); setFFrom(''); setFTo(''); setFType(''); }}
+                        className="px-3 min-h-[40px] text-[13px] text-gray-500 hover:underline">Xóa lọc</button>
+                )}
+            </div>
+            {loadErr && <div className="mb-3 px-3 py-2.5 bg-red-50 border border-red-200 text-red-700 text-[13px] rounded">{loadErr}</div>}
+            <div className="border border-gray-200 rounded-lg overflow-x-auto bg-white">
+                <table className="w-full text-[13px] min-w-[820px]">
+                    <thead>
+                        <tr className="text-left text-gray-500 border-b border-gray-200 bg-gray-50">
+                            <th className="px-3 py-2.5 font-medium">Thời gian</th>
+                            <th className="px-3 py-2.5 font-medium">Nguyên liệu</th>
+                            <th className="px-3 py-2.5 font-medium">Loại biến động</th>
+                            <th className="px-3 py-2.5 font-medium text-right">Thay đổi</th>
+                            <th className="px-3 py-2.5 font-medium text-right">Tồn sau biến động</th>
+                            <th className="px-3 py-2.5 font-medium">Phiếu liên quan</th>
+                            <th className="px-3 py-2.5 font-medium">Người thực hiện</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((r) => (
+                            <tr key={r.id} className="border-b border-gray-50 hover:bg-blue-50/40">
+                                <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.created_at)} {fmtTime(r.created_at)}</td>
+                                <td className="px-3 py-2"><span className="font-medium">{r.material?.name || '—'}</span> <span className="text-gray-400 text-[11.5px]">({r.material?.unit || ''})</span></td>
+                                <td className="px-3 py-2">{r.type_label}</td>
+                                <td className={'px-3 py-2 text-right font-semibold ' + (r.change > 0 ? 'text-emerald-600' : r.change < 0 ? 'text-red-600' : 'text-gray-400')}>
+                                    {r.change > 0 ? '+' : ''}{stFmtQty(r.change)}
+                                </td>
+                                <td className="px-3 py-2 text-right">{r.balance_after === null || r.balance_after === undefined ? '—' : stFmtQty(r.balance_after)}</td>
+                                <td className="px-3 py-2">{r.reference?.label || '—'}</td>
+                                <td className="px-3 py-2">{r.actor_name || '—'}</td>
+                            </tr>
+                        ))}
+                        {!loading && rows.length === 0 && (
+                            <tr><td colSpan={7} className="px-3 py-10 text-center text-gray-400">Chưa có biến động nào khớp bộ lọc.</td></tr>
+                        )}
+                        {loading && (
+                            <tr><td colSpan={7} className="px-3 py-10 text-center text-gray-400">Đang tải…</td></tr>
+                        )}
+                    </tbody>
+                </table>
+            </div>
+            <div className="flex items-center justify-between mt-3">
+                {/* Gói ghi nhật ký biến động (2026-12-08) spec mục 9: khi gói lên production phải điền ngày thật (DD/MM/YYYY) thay cho <NGÀY LÊN GÓI> ở chú thích dưới đây, rồi báo PM câu hoàn chỉnh. */}
+                <div className="text-[12.5px] text-gray-400 italic max-w-[720px]">
+                    Nhật ký biến động được ghi đầy đủ cho mọi biến động kho kể từ ngày {'08/12/2026'}. Dữ kiện trước mốc này có thể thiếu các dòng nhập kho, chuyển kho phía nhận và cân bằng kiểm kê trực tiếp.
+                </div>
+                {meta && meta.last_page > 1 && (
+                    <div className="flex items-center gap-2 text-[13px]">
+                        <button disabled={page <= 1} onClick={() => goPage(page - 1)} className="px-3 min-h-[36px] border border-gray-300 rounded disabled:opacity-40">‹ Trước</button>
+                        <span>Trang {meta.current_page}/{meta.last_page}</span>
+                        <button disabled={page >= meta.last_page} onClick={() => goPage(page + 1)} className="px-3 min-h-[36px] border border-gray-300 rounded disabled:opacity-40">Sau ›</button>
+                    </div>
+                )}
             </div>
         </div>
     );
@@ -3009,8 +3110,8 @@ function BomTab({ materials, onDone }) {
                                 </td>
                                 <td className="px-3 py-3 text-gray-500">{g.lines.length} nguyên liệu</td>
                                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                                    <button onClick={() => openEdit(g)} className="px-3 py-1.5 border border-[#24305E] text-[#24305E] text-[13px] rounded hover:bg-blue-50 mr-2">Sửa</button>
-                                    <button onClick={() => delGroup(g)} className="px-3 py-1.5 border border-gray-300 text-red-600 text-[13px] rounded hover:bg-red-50">Xóa</button>
+                                    <button onClick={() => openEdit(g)} className="px-3 py-1.5 border border-[#24305E] text-[#24305E] text-[13px] rounded hover:bg-blue-50 mr-2 min-h-[36px]">Sửa</button>
+                                    <button onClick={() => delGroup(g)} className="px-3 py-1.5 border border-gray-300 text-red-600 text-[13px] rounded hover:bg-red-50 min-h-[36px]">Xóa</button>
                                 </td>
                             </tr>
                         ))}
@@ -3106,7 +3207,7 @@ function BomTab({ materials, onDone }) {
                                 );
                             })}
                         </div>
-                        <button onClick={addFormLine} className="mt-3 text-[#24305E] text-[13px] hover:underline">⊕ Thêm nguyên liệu</button>
+                        <button onClick={addFormLine} className="m-act mt-3 text-[#24305E] hover:underline">⊕ Thêm nguyên liệu</button>
                         <div className="flex justify-end gap-2 mt-5">
                             <button onClick={() => setShowForm(false)} className="px-4 py-2 text-[13px] text-gray-500">Hủy</button>
                             <button onClick={saveForm} className="px-4 py-2 bg-[#24305E] text-white text-[13px] rounded hover:bg-[#1B2547]">Lưu định mức</button>
@@ -3179,10 +3280,10 @@ function OutboundTab({ materials, onDone, branchId, branches }) {
     });
 
     const statusBadge = (s) => s === 'draft'
-        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-yellow-50 text-yellow-700 border border-yellow-200">Nháp</span>
+        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-yellow-50 text-yellow-700 border border-yellow-200">Nháp</span>
         : s === 'confirmed'
-        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-600 border border-emerald-200">Đã xuất</span>
-        : <span className="px-2 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-500 border border-gray-200">Đã hủy</span>;
+        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-emerald-50 text-emerald-600 border border-emerald-200">Đã xuất</span>
+        : <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-gray-100 text-gray-500 border border-gray-200">Đã hủy</span>;
 
     return (
         <div>

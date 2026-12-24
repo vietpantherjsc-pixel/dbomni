@@ -178,10 +178,10 @@ class ReportController extends Controller
         // hai bề mặt lệch đúng bằng các khoản đó (sống: lệch 105.000đ = phiếu
         // thu tay của kỳ). Nay dùng đúng cùng một chồng thu/chi như pnl().
         $otherIncomeOf = function (Carbon $f, Carbon $t) use ($branchId): float {
-            return (float) Transaction::query()
+            // Đợt 2 (2026-12-12): cơ số đã duyệt thống nhất — phiếu thu
+            // chờ duyệt không vào Thu khác.
+            return (float) Transaction::query()->effective()
                 ->where('type', 'income')
-                ->where('status', 'paid')
-                ->whereNull('rejected_at')
                 ->whereBetween('paid_at', [$f->toDateTimeString(), $t->toDateTimeString()])
                 ->when($branchId > 0, fn($q) => $q->where('branch_id', $branchId))
                 ->sum('amount');
@@ -372,7 +372,7 @@ class ReportController extends Controller
      */
     private function revSql(string $prefix = ''): string
     {
-        return "({$prefix}total_amount - CASE WHEN {$prefix}online_channel = 'zalo' THEN {$prefix}shipping_fee ELSE 0 END)";
+        return "({$prefix}total_amount - CASE WHEN {$prefix}online_channel = 'zalo' OR ({$prefix}online_channel = 'pos' AND {$prefix}order_type = 'delivery') THEN {$prefix}shipping_fee ELSE 0 END)";
     }
 
     /**
@@ -879,8 +879,13 @@ class ReportController extends Controller
             return $base + ['status' => 'unconfigured', 'unconfigured' => [], 'note' => 'Chưa chạy migration 000117 (cost_type).'];
         }
 
-        $txQ = Transaction::query()
-            ->where('type', 'expense')->where('status', 'paid')->whereNull('rejected_at')
+        // Đợt 2 (2026-12-12): cơ số đã duyệt thống nhất; loại phiếu chi
+        // tại ca tự sinh (related_type='shift_expense') khỏi vế chi phiếu
+        // thu-chi — chi tại ca đã nằm ở vế lương/chi khác qua
+        // shift_expenses, tính cả hai là đếm trùng.
+        $txQ = Transaction::query()->effective()
+            ->where('type', 'expense')
+            ->where(fn ($q) => $q->whereNull('related_type')->orWhere('related_type', '!=', 'shift_expense'))
             ->whereBetween('paid_at', [$mStart->toDateTimeString(), $mEnd->toDateTimeString()]);
         if ($branchId > 0) {
             $txQ->where('branch_id', $branchId);
@@ -952,8 +957,8 @@ class ReportController extends Controller
         $comm = array_sum(array_column($this->commissions($p), 'cost'));
         $variable = $bom + $comm + $variableTx + $salaryVariable;
 
-        $otherIncome = (float) Transaction::query()
-            ->where('type', 'income')->where('status', 'paid')->whereNull('rejected_at')
+        $otherIncome = (float) Transaction::query()->effective()
+            ->where('type', 'income')
             ->whereBetween('paid_at', [$mStart->toDateTimeString(), $mEnd->toDateTimeString()])
             ->when($branchId > 0, fn($q) => $q->where('branch_id', $branchId))
             ->sum('amount');
@@ -1452,10 +1457,9 @@ class ReportController extends Controller
                 // paid_at trong cửa sổ cột + lọc CN) để tổng các cột khớp số
                 // đầu trang. Đường overview (withCommission=false) giữ nguyên:
                 // đầu trang bên đó không gồm Thu khác.
-                $rev += (float) Transaction::query()
+                // Đợt 2 (2026-12-12): cùng cơ số đã duyệt với số đầu trang.
+                $rev += (float) Transaction::query()->effective()
                     ->where('type', 'income')
-                    ->where('status', 'paid')
-                    ->whereNull('rejected_at')
                     ->whereBetween('paid_at', [$d['from']->toDateTimeString(), $d['to']->toDateTimeString()])
                     ->when($branchId > 0, fn($q) => $q->where('branch_id', $branchId))
                     ->sum('amount');
@@ -2706,8 +2710,10 @@ class ReportController extends Controller
         // TC-2 (chỉ số 360 đợt 1): dòng tiền vận hành theo cơ số NGÀY
         // HIỆU LỰC TIỀN (paid_at) — khác cơ số ngày phát sinh (occurred_at)
         // của sổ chi tiết ở trên; nhãn cơ số hiện rõ ở FE (rủi ro #2).
-        $cfQ = Transaction::query()
-            ->where('status', 'paid')->whereNull('rejected_at')
+        // Đợt 2 (2026-12-12): TC-2 dùng cùng cơ số đã duyệt với phần
+        // chính ở trên — trước đây tính cả phiếu chờ duyệt nên lệch ngay
+        // trong cùng endpoint.
+        $cfQ = Transaction::query()->effective()
             ->whereBetween('paid_at', [$from->copy()->startOfDay()->toDateTimeString(), $to->copy()->endOfDay()->toDateTimeString()]);
         if ($branchId > 0) {
             $cfQ->where('branch_id', $branchId);
@@ -3115,10 +3121,10 @@ class ReportController extends Controller
 
         // Gói 55 p11ac: "Thu khác" (phiếu thu tay trong Sổ thu-chi) cộng vào tổng thu PNL
         $otherIncomeOf = function (Carbon $f, Carbon $t) use ($branchId): float {
-            return (float) Transaction::query()
+            // Đợt 2 (2026-12-12): cơ số đã duyệt thống nhất — phiếu thu
+            // chờ duyệt/từ chối không vào Thu khác.
+            return (float) Transaction::query()->effective()
                 ->where('type', 'income')
-                ->where('status', 'paid')
-                ->whereNull('rejected_at') // Gói "Chờ duyệt trên Hub" (2026-10-21): phiếu bị từ chối không tính vào báo cáo
                 ->whereBetween('paid_at', [$f->toDateTimeString(), $t->toDateTimeString()])
                 ->when($branchId > 0, fn($q) => $q->where('branch_id', $branchId))
                 ->sum('amount');
@@ -3742,7 +3748,7 @@ class ReportController extends Controller
         // tần suất KHÔNG lọc theo CN đang xem (trước đây lọc theo $branchId
         // nên view 1 CN cho số khác hẳn: ô (1,1) 27 thay vì 35).
         $periodOrdersByCustomer = $identified($this->baseOrders(0, $from, $to))
-            ->select('orders.customer_id', 'orders.total_amount', 'orders.shipping_fee', 'orders.online_channel')
+            ->select('orders.customer_id', 'orders.total_amount', 'orders.shipping_fee', 'orders.online_channel', 'orders.order_type')
             ->get()
             ->groupBy('customer_id');
         $matrixCustomers = collect($periodOrdersByCustomer->keys())
@@ -3760,7 +3766,7 @@ class ReportController extends Controller
             $orders = $periodOrdersByCustomer->get($cid, collect());
             $rev = 0.0;
             foreach ($orders as $o) {
-                $rev += (float) $o->total_amount - (strtolower((string) $o->online_channel) === 'zalo' ? (float) $o->shipping_fee : 0);
+                $rev += (float) $o->total_amount - ((strtolower((string) $o->online_channel) === 'zalo' || (strtolower((string) $o->online_channel) === 'pos' && strtolower((string) ($o->order_type ?? '')) === 'delivery')) ? (float) $o->shipping_fee : 0);
             }
             $k = ($startTier ?? 'none') . '|' . ($endTier ?? 'none');
             if (!isset($cells[$k])) {
@@ -3832,7 +3838,7 @@ class ReportController extends Controller
 
         // ---- KH-4: CLV quan sát + khách nguy cơ rời bỏ
         $allIdOrders = $identified($this->baseOrders($branchId, Carbon::create(2000, 1, 1, 0, 0, 0, $tz), $to))
-            ->select('orders.customer_id', 'orders.total_amount', 'orders.shipping_fee', 'orders.online_channel', 'orders.created_at')
+            ->select('orders.customer_id', 'orders.total_amount', 'orders.shipping_fee', 'orders.online_channel', 'orders.created_at', 'orders.order_type')
             ->orderBy('orders.created_at')->get();
         $byCustomer = $allIdOrders->groupBy('customer_id');
         $custInfo = \App\Models\Customer::whereIn('id', $byCustomer->keys()->all())
@@ -3843,7 +3849,7 @@ class ReportController extends Controller
         foreach ($byCustomer as $cid => $orders) {
             $rev = 0.0;
             foreach ($orders as $o) {
-                $rev += (float) $o->total_amount - (strtolower((string) $o->online_channel) === 'zalo' ? (float) $o->shipping_fee : 0);
+                $rev += (float) $o->total_amount - ((strtolower((string) $o->online_channel) === 'zalo' || (strtolower((string) $o->online_channel) === 'pos' && strtolower((string) ($o->order_type ?? '')) === 'delivery')) ? (float) $o->shipping_fee : 0);
             }
             $info = $custInfo->get($cid);
             $clvRows[] = [
@@ -3934,14 +3940,14 @@ class ReportController extends Controller
             // MK-1: hiệu quả chương trình KM/coupon
             $promoOrders = $this->baseOrders($branchId, $from, $to)
                 ->whereNotNull('promotion_id')
-                ->select('promotion_id', 'total_amount', 'shipping_fee', 'online_channel', 'promotion_discount')
+                ->select('promotion_id', 'total_amount', 'shipping_fee', 'online_channel', 'promotion_discount', 'order_type')
                 ->get()->groupBy('promotion_id');
             $promoNames = \App\Models\Promotion::pluck('name', 'id');
             $mk1 = [];
             foreach ($promoOrders as $pid => $orders) {
                 $rev = 0.0;
                 foreach ($orders as $o) {
-                    $rev += (float) $o->total_amount - (strtolower((string) $o->online_channel) === 'zalo' ? (float) $o->shipping_fee : 0);
+                    $rev += (float) $o->total_amount - ((strtolower((string) $o->online_channel) === 'zalo' || (strtolower((string) $o->online_channel) === 'pos' && strtolower((string) ($o->order_type ?? '')) === 'delivery')) ? (float) $o->shipping_fee : 0);
                 }
                 $mk1[] = [
                     'kind' => 'promotion',
@@ -3963,7 +3969,7 @@ class ReportController extends Controller
                 ->whereBetween('used_at', [$from->toDateTimeString(), $to->toDateTimeString()])
                 ->whereNotNull('used_order_id')->get(['promotion_id', 'used_order_id']);
             $couponOrders = \App\Models\Order::whereIn('id', $usedCoupons->pluck('used_order_id')->all())
-                ->get(['id', 'total_amount', 'shipping_fee', 'online_channel', 'discount_amount', 'promotion_discount', 'voucher_code'])
+                ->get(['id', 'total_amount', 'shipping_fee', 'online_channel', 'discount_amount', 'promotion_discount', 'voucher_code', 'order_type'])
                 ->keyBy('id');
             foreach ($couponGroups as $g) {
                 $usedHere = $usedCoupons->where('promotion_id', $g->promotion_id);
@@ -3972,7 +3978,7 @@ class ReportController extends Controller
                 foreach ($usedHere as $c) {
                     $o = $couponOrders->get($c->used_order_id);
                     if (!$o) continue;
-                    $rev += (float) $o->total_amount - (strtolower((string) $o->online_channel) === 'zalo' ? (float) $o->shipping_fee : 0);
+                    $rev += (float) $o->total_amount - ((strtolower((string) $o->online_channel) === 'zalo' || (strtolower((string) $o->online_channel) === 'pos' && strtolower((string) ($o->order_type ?? '')) === 'delivery')) ? (float) $o->shipping_fee : 0);
                     // Giảm của coupon suy từ khối giá đơn: tổng giảm − KM
                     // chương trình (đơn có cả voucher gõ tay thì phần voucher
                     // chưa tách được — ghi nhận ở note phương pháp).
@@ -3990,8 +3996,8 @@ class ReportController extends Controller
                 ];
             }
             $allPeriod = $this->baseOrders($branchId, $from, $to)
-                ->select('total_amount', 'shipping_fee', 'online_channel', 'promotion_id')->get();
-            $revOf = fn($o) => (float) $o->total_amount - (strtolower((string) $o->online_channel) === 'zalo' ? (float) $o->shipping_fee : 0);
+                ->select('total_amount', 'shipping_fee', 'online_channel', 'promotion_id', 'order_type')->get();
+            $revOf = fn($o) => (float) $o->total_amount - ((strtolower((string) $o->online_channel) === 'zalo' || (strtolower((string) $o->online_channel) === 'pos' && strtolower((string) ($o->order_type ?? '')) === 'delivery')) ? (float) $o->shipping_fee : 0);
             $withPromo = $allPeriod->filter(fn($o) => $o->promotion_id !== null);
             $withoutPromo = $allPeriod->filter(fn($o) => $o->promotion_id === null);
             $mk1Summary = [
@@ -4029,9 +4035,9 @@ class ReportController extends Controller
             if ($referredIds !== []) {
                 $rOrders = $this->baseOrders($branchId, Carbon::create(2000, 1, 1, 0, 0, 0, $tz), $to)
                     ->whereIn('orders.customer_id', $referredIds)
-                    ->select('orders.total_amount', 'orders.shipping_fee', 'orders.online_channel')->get();
+                    ->select('orders.total_amount', 'orders.shipping_fee', 'orders.online_channel', 'orders.order_type')->get();
                 foreach ($rOrders as $o) {
-                    $referredRevenue += (float) $o->total_amount - (strtolower((string) $o->online_channel) === 'zalo' ? (float) $o->shipping_fee : 0);
+                    $referredRevenue += (float) $o->total_amount - ((strtolower((string) $o->online_channel) === 'zalo' || (strtolower((string) $o->online_channel) === 'pos' && strtolower((string) ($o->order_type ?? '')) === 'delivery')) ? (float) $o->shipping_fee : 0);
                 }
             }
             $mk3 = [

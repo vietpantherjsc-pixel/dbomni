@@ -26,6 +26,11 @@ export const BranchProvider = ({ children }) => {
     const [branchId, setBranchIdState] = useState(
         () => localStorage.getItem(keyFor(user)) || localStorage.getItem(BASE_KEY) || '0'
     );
+    // Spec giỏ POS gắn CN ca (Đại Vương chốt 2026-12-19): POS hợp nhất
+    // đăng ký CN của giỏ dở (null = giỏ trống) để ô chọn CN trong ngăn
+    // kéo ☰ chặn đổi CN khi giỏ còn món. Chỉ sống khi POS đang mở —
+    // UnifiedPos gỡ đăng ký khi unmount/giỏ trống.
+    const [posCartBranchId, setPosCartBranchId] = useState(null);
     const prevUserRef = useRef(user);
 
     // Đổi tài khoản (đăng nhập người khác / đăng xuất): nạp lựa chọn của
@@ -60,7 +65,7 @@ export const BranchProvider = ({ children }) => {
     }, [user]);
 
     return (
-        <BranchContext.Provider value={{ branchId, setBranchId }}>
+        <BranchContext.Provider value={{ branchId, setBranchId, posCartBranchId, setPosCartBranchId }}>
             {children}
         </BranchContext.Provider>
     );

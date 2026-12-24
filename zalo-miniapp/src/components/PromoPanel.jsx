@@ -36,7 +36,8 @@ export const EMPTY_PROMO_RES = {
   hasSelection: false,
 };
 
-const isMoneyItem = (it) => !!it && !it.is_shipping && it.type !== 'gift';
+const isGiftItem = (it) => !!it && (it.type === 'gift' || it.type === 'bogo');
+const isMoneyItem = (it) => !!it && !it.is_shipping && !isGiftItem(it);
 const idOf = (it) => (it.kind === 'promotion' ? it.promotion_id : it.customer_coupon_id);
 
 const PromoPanel = forwardRef(function PromoPanel(props, ref) {
@@ -201,7 +202,7 @@ const PromoPanel = forwardRef(function PromoPanel(props, ref) {
     });
     const shipDiscTotal = shipApplied.reduce((s, x) => s + x.amount, 0);
     const giftApplied = [promoItem, walletItem]
-      .filter((it) => it?.type === 'gift')
+      .filter((it) => isGiftItem(it))
       .map((it) => ({ kind: it.kind, id: idOf(it), name: it.name, gift_product_name: it.gift_product_name }));
 
     const pDisc = promoMoney ? Number(promoMoney.discount) || 0 : 0;
@@ -424,7 +425,7 @@ const PromoPanel = forwardRef(function PromoPanel(props, ref) {
           <div key={`${s.kind}-${s.id}`} style={{ fontSize: 12.5, color: '#16a34a', fontWeight: 600, marginTop: 4 }}>🚚 {s.name}: giảm ship {fmt(s.amount)}đ</div>
         ))}
         {resolved.giftApplied.map((g) => (
-          <div key={`${g.kind}-${g.id}`} style={{ fontSize: 12.5, color: '#16a34a', fontWeight: 600, marginTop: 4 }}>🎁 {g.name}: tặng {g.gift_product_name}</div>
+          <div key={`${g.kind}-${g.id}`} style={{ fontSize: 12.5, color: '#16a34a', fontWeight: 600, marginTop: 4 }}>🎁 {g.name}: tặng {g.gift_product_name || 'chính món đang mua'}</div>
         ))}
         {resolved.promoApplied && (
           <div style={{ fontSize: 12.5, color: '#16a34a', fontWeight: 600, marginTop: 4 }}>
@@ -470,7 +471,7 @@ const PromoPanel = forwardRef(function PromoPanel(props, ref) {
                 style={{ width: 44, height: 44, border: 'none', background: 'transparent', fontSize: 20, color: '#666', cursor: 'pointer' }}><ZmIcon name="x" size={16} /></button>
             </div>
             <div style={{ fontSize: 12.5, color: '#757575', padding: '0 16px 10px' }}>
-              Mức giảm tính theo giỏ hiện tại · chọn tối đa 1 khuyến mãi + 1 coupon khi được cộng dồn
+              Ưu đãi tính theo giỏ hiện tại · mỗi đơn tối đa 1 coupon, chỉ cộng dồn khi chương trình cho phép
             </div>
             <div style={{ overflowY: 'auto', padding: '0 16px 8px' }}>
               {/* Ô nhập voucher gõ tay — giữ nguyên vị trí hiện tại trong panel */}
@@ -502,7 +503,7 @@ const PromoPanel = forwardRef(function PromoPanel(props, ref) {
                   const isKm = it.kind === 'promotion';
                   const rightAmt = it.is_shipping
                     ? { big: it.eligible ? `−${fmt(it.discount)}đ` : '', sub: 'phí giao' }
-                    : it.type === 'gift'
+                    : isGiftItem(it)
                       ? { big: '', sub: '' }
                       : it.eligible
                         ? { big: `−${fmt(it.discount)}đ`, sub: 'trên giỏ này' }
@@ -557,8 +558,20 @@ const PromoPanel = forwardRef(function PromoPanel(props, ref) {
                         {it.is_shipping && (
                           <span style={{ display: 'block', fontSize: 12.5, color: '#757575', marginTop: 2 }}>Giảm phí giao hàng</span>
                         )}
-                        {it.type === 'gift' && (
-                          <span style={{ display: 'block', fontSize: 12.5, color: '#757575', marginTop: 2 }}>Tặng {it.gift_product_name || 'món'}</span>
+                        {isGiftItem(it) && (
+                          <span style={{ display: 'block', fontSize: 12.5, color: '#757575', marginTop: 2 }}>
+                            {it.gift_mode === 'same_item' || it.type === 'bogo'
+                              ? 'Mua 1 tặng 1 — tặng chính món đang mua'
+                              : `Tặng món cố định: ${it.gift_product_name || 'món quán chọn'}`}
+                          </span>
+                        )}
+                        {(it.description || it.terms || Number(it.min_order_amount) > 0) && (
+                          <span style={{ display: 'block', fontSize: 12, color: '#9a9a9a', marginTop: 2, lineHeight: 1.45 }}>
+                            {[it.description,
+                              Number(it.min_order_amount) > 0 ? `Đơn tối thiểu ${fmt(it.min_order_amount)}đ.` : null,
+                              it.stack_with_coupon ? 'Mỗi đơn tối đa 1 coupon.' : 'Mỗi đơn tối đa 1 coupon, không cộng dồn với ưu đãi khác.',
+                            ].filter(Boolean).join(' ')}
+                          </span>
                         )}
                         {st.ineligible && (
                           <span style={{ display: 'block', fontSize: 12.5, color: '#b91c1c', marginTop: 2 }}>
@@ -568,9 +581,9 @@ const PromoPanel = forwardRef(function PromoPanel(props, ref) {
                           </span>
                         )}
                       </span>
-                      {it.type === 'gift' ? (
+                      {isGiftItem(it) ? (
                         <span style={{ textAlign: 'right', flex: '0 0 auto', fontSize: 13, fontWeight: 700, color: st.dim ? '#999' : '#2E7D4F' }}>
-                          Tặng {it.gift_product_name || 'món'}
+                          {it.gift_mode === 'same_item' || it.type === 'bogo' ? 'Mua 1 tặng 1' : `Tặng ${it.gift_product_name || 'món'}`}
                         </span>
                       ) : rightAmt.big ? (
                         <span style={{ textAlign: 'right', flex: '0 0 auto' }}>

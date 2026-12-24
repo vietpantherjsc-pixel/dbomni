@@ -212,16 +212,16 @@ class MinigameService
     public function issueSession(Customer $customer, string $gameId): MinigameSession
     {
         if (!$this->enabled()) {
-            abort(422, 'Minigame đang tạm nghỉ.');
+            throw new \App\Exceptions\ClientErrorException('minigame_paused', 'Minigame đang tạm nghỉ.', 422);
         }
         $module = $this->module($gameId);
         if (!$module || !$this->gameEnabled($gameId)) {
-            abort(422, 'Game đang tạm nghỉ.');
+            throw new \App\Exceptions\ClientErrorException('minigame_game_paused', 'Game đang tạm nghỉ.', 422);
         }
         return DB::transaction(function () use ($customer, $gameId) {
             $shared = $this->sharedConfig();
             if ($this->playsUsedToday($customer, $gameId) >= (int) $shared['minigame_daily_plays']) {
-                abort(422, 'Bạn đã hết lượt chơi có thưởng hôm nay.');
+                throw new \App\Exceptions\ClientErrorException('minigame_daily_limit', 'Bạn đã hết lượt chơi có thưởng hôm nay.', 422);
             }
             // Chống mở nhiều phiên song song: hủy phiên issued còn dang dở trước đó
             MinigameSession::where('customer_id', $customer->id)
@@ -254,10 +254,10 @@ class MinigameService
         $result = DB::transaction(function () use ($customer, $sessionId, $durationMs, $counters, $claimedScore) {
             $session = MinigameSession::lockForUpdate()->find($sessionId);
             if (!$session || $session->customer_id !== $customer->id) {
-                abort(422, 'Phiên chơi không hợp lệ.');
+                throw new \App\Exceptions\ClientErrorException('minigame_session_invalid', 'Phiên chơi không hợp lệ.', 422);
             }
             if ($session->status !== 'issued') {
-                abort(422, 'Phiên đã được nộp hoặc không còn hiệu lực.');
+                throw new \App\Exceptions\ClientErrorException('minigame_session_used', 'Phiên đã được nộp hoặc không còn hiệu lực.', 422);
             }
             if (now()->gt($session->expires_at)) {
                 // Đánh dấu hết hạn rồi CHỐT giao dịch mới báo lỗi (abort trong
@@ -268,7 +268,7 @@ class MinigameService
             $lockedCustomer = Customer::lockForUpdate()->find($customer->id);
             $module = $this->module($session->game_id);
             if (!$module) {
-                abort(422, 'Game không còn được hỗ trợ.');
+                throw new \App\Exceptions\ClientErrorException('minigame_game_unsupported', 'Game không còn được hỗ trợ.', 422);
             }
             $config = (array) $session->config_snapshot;
             $schedule = $module->generateSchedule((int) $session->seed, $config);
@@ -281,21 +281,21 @@ class MinigameService
             }
             foreach ($counters as $key => $value) {
                 if (!array_key_exists($key, $clean) || !is_numeric($value) || (int) $value < 0) {
-                    abort(422, 'Dữ kiện kết quả không hợp lệ.');
+                    throw new \App\Exceptions\ClientErrorException('minigame_result_invalid', 'Dữ kiện kết quả không hợp lệ.', 422);
                 }
                 $clean[$key] = (int) $value;
             }
             foreach ($spawn as $type => $max) {
                 if (($clean[$type] ?? 0) > $max) {
-                    abort(422, 'Số lượng hứng vượt quá lịch rơi của phiên.');
+                    throw new \App\Exceptions\ClientErrorException('minigame_catch_exceeds_schedule', 'Số lượng hứng vượt quá lịch rơi của phiên.', 422);
                 }
             }
             $verified = $module->scoreFromCounters($clean, $config);
             if ($verified > $module->maxScore((int) $session->seed, $config)) {
-                abort(422, 'Điểm vượt quá mức tối đa của phiên.');
+                throw new \App\Exceptions\ClientErrorException('minigame_score_exceeds_max', 'Điểm vượt quá mức tối đa của phiên.', 422);
             }
             if ($err = $module->validateCounters($schedule, $clean, $durationMs, $config)) {
-                abort(422, $err);
+                throw new \App\Exceptions\ClientErrorException('minigame_result_invalid', $err, 422);
             }
 
             // Thưởng mốc cao nhất đạt được + nhiệm vụ ngày (theo snapshot)
@@ -363,7 +363,7 @@ class MinigameService
             ];
         });
         if (!empty($result['__expired'])) {
-            abort(422, 'Phiên đã quá hạn nộp kết quả.');
+            throw new \App\Exceptions\ClientErrorException('minigame_session_expired', 'Phiên đã quá hạn nộp kết quả.', 422);
         }
         return $result;
     }
@@ -426,11 +426,11 @@ class MinigameService
     {
         $module = $this->module($gameId);
         if (!$module || !$this->gameEnabled($gameId)) {
-            abort(422, 'Game đang tạm nghỉ.');
+            throw new \App\Exceptions\ClientErrorException('minigame_game_paused', 'Game đang tạm nghỉ.', 422);
         }
         if ($score < 0 || $durationMs < 0
             || $score > $module->maxScoreForDuration($durationMs, $this->gameConfig($gameId))) {
-            abort(422, 'Điểm không hợp lệ.');
+            throw new \App\Exceptions\ClientErrorException('minigame_score_invalid', 'Điểm không hợp lệ.', 422);
         }
         return DB::transaction(function () use ($customer, $gameId, $score, $durationMs) {
             $best = MinigamePersonalBest::lockForUpdate()
@@ -459,7 +459,7 @@ class MinigameService
         return DB::transaction(function () use ($session, $reason) {
             $locked = MinigameSession::lockForUpdate()->find($session->id);
             if (!$locked || $locked->status !== 'submitted' || (int) $locked->reward_points <= 0) {
-                abort(422, 'Phiên không ở trạng thái thu hồi được.');
+                throw new \App\Exceptions\ClientErrorException('minigame_session_not_revocable', 'Phiên không ở trạng thái thu hồi được.', 422);
             }
             $customer = Customer::lockForUpdate()->find($locked->customer_id);
             $deduct = 0;

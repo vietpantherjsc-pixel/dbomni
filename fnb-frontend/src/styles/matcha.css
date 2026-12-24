@@ -31,8 +31,8 @@
   --m-warning: #B7791F;
   --m-danger: #C0392B;
 
-  --m-radius: 8px;
-  --m-radius-sm: 4px;
+  --m-radius: 2px;
+  --m-radius-sm: 2px;
   --m-shadow: 0 1px 2px rgba(30, 42, 78, 0.06), 0 4px 12px rgba(30, 42, 78, 0.05);
   --m-shadow-lg: 0 8px 28px rgba(30, 42, 78, 0.12);
 }
@@ -60,7 +60,7 @@ body.m-theme {
 .m-card {
   background: var(--m-surface);
   border: 1px solid var(--m-line);
-  border-radius: 12px;
+  border-radius: 2px;
   box-shadow: var(--m-shadow);
 }
 
@@ -87,6 +87,15 @@ body.m-theme {
 .m-btn-ghost:hover { background: var(--m-bg-soft); }
 .m-btn-danger { background: var(--m-danger); color: #fff; }
 .m-btn-sm { padding: 5px 12px; font-size: 12px; min-height: 36px; } /* UX 2026-10-26 + chuẩn 2 thước Admin: nút nhỏ ≥36px */
+/* Đợt 4 mục C (2026-12-12): nút thao tác chữ trần trong bảng/danh sách Admin
+   (Sửa/Xóa/Duyệt/Xem...) trước đây cao 16–18px — chuẩn nút icon bảng ≥36px.
+   Giữ cỡ chữ 12px + màu theo class Tailwind đi kèm, chỉ nới vùng chạm. */
+.m-act {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; min-width: 36px; padding: 0 8px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.m-act:disabled { cursor: default; }
 
 /* UX 2026-10-26 (🟠12): dòng chọn nguyên liệu trong modal — desktop 3 cột
    (select · SL+đơn vị · nút xóa); mobile select full-width 1 hàng riêng,
@@ -111,11 +120,36 @@ body.m-theme {
   color: var(--m-ink);
   width: 100%;
 }
+/* Chuẩn mũi tên select toàn Admin (2026-11-25): mọi <select> trong khung
+   AdminLayout (vùng .m-scroll) + select dùng class chung .m-select/.m-input
+   dùng MỘT chevron chung: ẩn mũi tên gốc của trình duyệt, chevron SVG màu
+   navy đặt cách mép phải 12px, đệm phải 32px để chữ không chạy dưới mũi tên.
+   Select của POS hợp nhất (.up-sel, nền tối) giữ mũi tên riêng. */
+.m-scroll select:not(.up-sel), select.m-select, select.m-input {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2324305E' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 32px;
+}
+
 .m-input:focus, .m-select:focus, .m-textarea:focus {
   outline: none;
   border-color: var(--m-accent);
   box-shadow: 0 0 0 3px var(--m-accent-soft);
 }
+/* Chuẩn focus lớp chung (2026-11-25): ô nhập/select/vùng chữ trong khung
+   Admin khi focus đều về viền navy + nhẫn mờ của hệ — nơi nào đã khai focus
+   riêng bằng class (độ ưu tiên cao hơn) thì giữ nguyên của nơi đó. Ô của POS
+   hợp nhất (.up-inp/.up-sel) có tông riêng, loại trừ. */
+.m-scroll input:focus, .m-scroll select:focus, .m-scroll textarea:focus {
+  border-color: var(--m-accent);
+}
+.m-scroll input:not(.up-inp):focus, .m-scroll textarea:focus {
+  box-shadow: 0 0 0 3px var(--m-accent-soft);
+}
+
 .m-label { font-size: 12px; font-weight: 600; color: var(--m-ink-soft); margin-bottom: 4px; display: block; }
 
 /* ---- Bảng ---- */
@@ -142,7 +176,7 @@ body.m-theme {
   display: inline-flex; align-items: center;
   font-size: 11px; font-weight: 600;
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: 2px;
   letter-spacing: 0.02em;
   /* Trị gốc gãy dòng chip toàn hệ (ngài phán 2026-11-15, từ vụ PriceLists):
      nhãn badge không bao giờ xuống dòng giữa chữ. */
@@ -158,6 +192,7 @@ body.m-theme {
 /* ---- Tabs ---- */
 .m-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--m-line); }
 .m-tab {
+  display: inline-flex; align-items: center; min-height: 40px; /* Đợt 4 mục C: control chính Admin ≥40px (trước ≈38px) */
   padding: 10px 16px; font-size: 13px; font-weight: 600; color: var(--m-ink-faint);
   border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer;
 }
@@ -166,15 +201,48 @@ body.m-theme {
 
 /* ---- Sidebar (Gói 31 bản B: trắng, viền phải) ---- */
 .m-sidebar {
-  background: var(--m-sidebar);
-  color: var(--m-sidebar-ink);
-  border-right: 1px solid var(--m-line);
+  background: #24305E;
+  color: #D7DEF2;
+  border-right: 1px solid #1D2749;
 }
+/* ---- Sidebar phân tầng (spec 2026-11-26, demo đã chốt): chỉ áp trong .m-sidebar,
+   KHÔNG đụng .m-nav-item ở nội dung trang (VD Menus.jsx dùng chung class) ---- */
+.m-sidebar .m-nav-item {
+  min-height: 44px; padding: 0 12px;
+  font-size: 15px; font-weight: 600; color: #D7DEF2;
+  white-space: nowrap;
+}
+.m-sidebar .m-nav-item:hover { background: rgba(255,255,255,.07); color: #FFFFFF; }
+.m-sidebar .m-nav-item.active { background: #F5A623; color: #3A2A00; font-weight: 700; }
+.m-sidebar .m-nav-item.active:hover { background: #F5A623; color: #3A2A00; }
+.m-sidebar .m-nav-item.has-active { color: #FFFFFF; font-weight: 700; }
+.m-nav-dot { width: 6px; height: 6px; border-radius: 50%; background: #F5A623; flex: none; }
+.m-nav-sec {
+  margin: 18px 12px 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase;
+  color: #8FA1CC; white-space: nowrap;
+}
+.m-nav-sec.first { margin-top: 2px; }
+.m-nav-secdiv { width: 26px; height: 1px; background: rgba(174,185,214,.35); margin: 16px auto 8px; }
+.m-nav-children {
+  background: #1D2749; border-left: 2px solid #3D4E82; border-radius: 2px;
+  padding: 4px 6px 6px 0; margin: 2px 0 4px;
+}
+.m-nav-child {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 40px; padding: 0 10px 0 32px; margin: 1px 0; /* Đợt 4 mục C: 38→40px */
+  border-radius: 2px;
+  font-size: 13.5px; font-weight: 500; color: #AEB9D6;
+  text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.m-nav-child:hover { background: rgba(255,255,255,.06); color: #E6EBF9; }
+.m-nav-child.active { background: #F5A623; color: #3A2A00; font-weight: 700; }
 .m-nav-item {
   display: flex; align-items: center; gap: 10px;
   padding: 9px 12px;
   min-height: 40px;
-  border-radius: 10px;
+  border-radius: 2px;
   font-size: 13px; font-weight: 500; color: var(--m-sidebar-ink);
   cursor: pointer; text-decoration: none;
   transition: background 0.15s, color 0.15s;
@@ -195,7 +263,7 @@ body.m-theme {
 }
 .m-modal {
   background: var(--m-surface);
-  border-radius: 12px; /* UX 2026-10-26 (🟡T3): modal nấc 12px theo thang đã chốt (trước dùng chung --m-radius 8px của nút/ô nhập) */
+  border-radius: 4px; /* Vá bo góc 2026-11-25: modal lớn tối đa 4px theo lệnh Đại Vương (thay nấc 12px cũ) */
   box-shadow: var(--m-shadow-lg);
   max-width: 560px; width: calc(100% - 32px);
   max-height: 90vh; overflow: auto;
@@ -220,28 +288,28 @@ body.m-theme {
 
 /* ---- Scrollbar mảnh ---- */
 .m-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.m-scroll::-webkit-scrollbar-thumb { background: #C6CFE2; border-radius: 3px; }
+.m-scroll::-webkit-scrollbar-thumb { background: #C6CFE2; border-radius: 2px; }
 .m-scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* ---- Trang Mặt hàng: Phương án A (2026-10-31) — segmented chế độ xem + chip lọc có nhãn ----
    Chế độ xem = khối segmented đặc (nền chìm #E8ECF4, mục chọn = ô navy đặc);
    trạng thái = hàng chip nhẹ có nhãn "Trạng thái:", chấm màu + badge số đếm riêng.
    Chỉ trình bày — logic lọc/tab không đổi. */
-.m-seg { display: inline-flex; background: #E8ECF4; border-radius: 12px; padding: 4px; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.m-seg { display: inline-flex; background: #E8ECF4; border-radius: 2px; padding: 4px; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .m-seg::-webkit-scrollbar { display: none; }
-.m-seg button { height: 40px; padding: 0 18px; border: none; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 600; color: var(--m-ink-soft); white-space: nowrap; cursor: pointer; transition: all .15s ease; }
+.m-seg button { height: 40px; padding: 0 18px; border: none; border-radius: 2px; background: transparent; font-size: 14px; font-weight: 600; color: var(--m-ink-soft); white-space: nowrap; cursor: pointer; transition: all .15s ease; }
 .m-seg button:hover { color: #24305E; }
 .m-seg button.on { background: #24305E; color: #fff; box-shadow: 0 1px 3px rgba(36,48,94,.35); }
 .m-seg button:focus-visible, .m-fchip:focus-visible { outline: 2.5px solid #F5A623; outline-offset: 2px; }
 .m-filterrow { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
 .m-filterrow::-webkit-scrollbar { display: none; }
 .m-filter-label { font-size: 13px; font-weight: 700; color: var(--m-ink-soft); white-space: nowrap; }
-.m-fchip { height: 36px; padding: 0 13px; border-radius: 999px; border: 1.5px solid var(--m-line, #E2E6EF); background: #fff; font-size: 13px; font-weight: 600; color: var(--m-ink); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer; transition: all .15s ease; }
+.m-fchip { height: 36px; padding: 0 13px; border-radius: 2px; border: 1.5px solid var(--m-line, #E2E6EF); background: #fff; font-size: 13px; font-weight: 600; color: var(--m-ink); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer; transition: all .15s ease; }
 .m-fchip:hover { border-color: #B9C3D9; }
 .m-fchip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .m-fchip .dot.g { background: #1E9E62; }
 .m-fchip .dot.gr { background: #A7B0BF; }
 .m-fchip .dot.n { background: #24305E; }
-.m-fchip .cnt { background: #EEF1F6; color: var(--m-ink-soft); font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+.m-fchip .cnt { background: #EEF1F6; color: var(--m-ink-soft); font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 2px; }
 .m-fchip.on { border-color: #24305E; background: #EDF0F8; color: #24305E; }
 .m-fchip.on .cnt { background: #24305E; color: #fff; }

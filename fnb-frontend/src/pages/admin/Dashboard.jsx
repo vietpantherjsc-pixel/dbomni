@@ -62,14 +62,21 @@ const RANGE_OPTIONS = [
 
 // Spec P4-A1/A2: badge cảnh báo BTP dưới ngưỡng khẩu phần + lô sắp hết HSD
 function StockAlerts({ branchId }) {
+    const { can } = useAuth();
     const [btp, setBtp] = useState([]);
     const [exp, setExp] = useState([]);
     const [showExp, setShowExp] = useState(false);
+    // Đợt 1 khóa cổng quyền (2026-12-11): 2 endpoint cảnh báo kho nay gác
+    // inventory.stock.view — vai thiếu lá (thu ngân) không gọi API, widget
+    // ẩn hẳn thay vì nhận 403 mỗi lần mở Tổng quan.
+    const canStock = can('inventory.stock.view');
     useEffect(() => {
+        if (!canStock) return;
         const bq = branchId !== '0' ? `?branch_id=${branchId}` : '';
         axios.get(`${API}/inventory/btp-low-stock${bq}`).then((r) => setBtp(r.data?.data || [])).catch((e) => noteExpired(e));
         axios.get(`${API}/inventory/expiring-batches${bq}`).then((r) => setExp(r.data?.data || [])).catch((e) => noteExpired(e));
-    }, [branchId]);
+    }, [branchId, canStock]);
+    if (!canStock) return null;
     if (btp.length === 0 && exp.length === 0) return null;
     const red = exp.filter((e) => e.level === 'red');
     const orange = exp.filter((e) => e.level === 'orange');
@@ -142,10 +149,14 @@ const Dashboard = () => {
 
     useEffect(() => {
         // Gói 55 p11af: lấy ngưỡng cảnh báo Food cost từ Thiết lập
-        axios.get(`${API}/settings`).then((res) => {
-            const v = Number(res.data?.food_cost_alert_pct);
-            if (v > 0) setFoodCostAlertPct(v);
-        }).catch((e) => noteExpired(e));
+        // Đợt 1 (2026-12-11): /settings gác settings.general.view — vai thiếu
+        // lá giữ ngưỡng mặc định 30, không gọi API nhận 403.
+        if (can('settings.general.view')) {
+            axios.get(`${API}/settings`).then((res) => {
+                const v = Number(res.data?.food_cost_alert_pct);
+                if (v > 0) setFoodCostAlertPct(v);
+            }).catch((e) => noteExpired(e));
+        }
         // Gói 56: lấy Prime Cost % từ API overview
         const bq = branchId !== '0' ? `&branch_id=${branchId}` : '';
         const ovPeriod = range === 'today' ? 'day' : range === '7d' ? 'week' : 'month';
@@ -166,7 +177,7 @@ const Dashboard = () => {
 
     return (
         <AdminLayout>
-            <div className="p-6 max-w-[1200px] mx-auto">
+            <div className="p-6 w-full">
                 {sessionExpired && (
                     <div className="m-card px-4 py-3" style={{ border: '1px solid #f5c2c7', background: '#fff5f5', color: '#b42318', fontWeight: 600, marginBottom: 12 }}>
                         Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.
@@ -294,7 +305,7 @@ const Dashboard = () => {
                                         <Tooltip
                                             formatter={(v) => [`${Number(v).toLocaleString('vi-VN')} đ`, 'Doanh thu']}
                                             labelStyle={{ fontWeight: 600 }}
-                                            contentStyle={{ fontSize: 13, borderRadius: 8, border: '1px solid #E4E8F0' }}
+                                            contentStyle={{ fontSize: 13, borderRadius: 2, border: '1px solid #E4E8F0' }}
                                         />
                                         <Bar dataKey="revenue" fill="#24305E" radius={[4, 4, 0, 0]} maxBarSize={42} />
                                     </BarChart>

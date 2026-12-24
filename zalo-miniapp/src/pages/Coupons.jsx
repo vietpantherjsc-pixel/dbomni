@@ -32,8 +32,22 @@ export default function Coupons() {
   const discountText = (p) => {
     if (!p) return '';
     if (p.type === 'percent') return `Giảm ${p.value}%${p.max_discount_amount ? ` (tối đa ${Number(p.max_discount_amount).toLocaleString('vi-VN')}đ)` : ''}`;
-    if (p.type === 'gift') return 'Tặng món';
+    if (p.type === 'bogo' || p.gift_mode === 'same_item') return 'Mua 1 tặng 1 — tặng chính món đang mua';
+    if (p.type === 'gift') return `Tặng món cố định${p.gift_product_name ? `: ${p.gift_product_name}` : ''}`;
+    if (p.type === 'shipping') return 'Giảm phí giao hàng';
     return `Giảm ${Number(p.value).toLocaleString('vi-VN')}đ`;
+  };
+  // Điều kiện coupon render động từ cấu hình (22/12/2026): mô tả/điều
+  // khoản máy chủ trả, đơn tối thiểu, không chồng, hạn trên coupon.
+  const termsText = (c) => {
+    const p = c.promotion;
+    if (!p) return '';
+    const parts = [];
+    if (p.description) parts.push(p.description);
+    if (Number(p.min_order_amount) > 0) parts.push(`Đơn tối thiểu ${Number(p.min_order_amount).toLocaleString('vi-VN')}đ.`);
+    parts.push('Mỗi đơn tối đa 1 coupon' + (p.stack_with_coupon ? '.' : ', không cộng dồn với ưu đãi khác.'));
+    if (p.terms && p.terms !== p.description) parts.push(p.terms);
+    return parts.join(' ');
   };
 
   if (!customerId) {
@@ -94,8 +108,11 @@ export default function Coupons() {
                   </div>
                   <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
                     Mã: {c.code}
-                    {c.expires_at && <> · HSD: {fmtDate(c.expires_at)}</>}
+                    {c.expires_at && <> · Hạn dùng: {fmtDate(c.expires_at)}</>}
                   </div>
+                  {termsText(c) && (
+                    <div style={{ fontSize: 12, color: '#666', marginTop: 4, lineHeight: 1.5 }}>{termsText(c)}</div>
+                  )}
                   {c.status === 'active' && c.usable_now === false && c.reason_text && (
                     <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>ⓘ {c.reason_text}</div>
                   )}

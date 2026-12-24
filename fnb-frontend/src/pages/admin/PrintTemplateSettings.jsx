@@ -55,10 +55,10 @@ export default function PrintTemplateSettings({ onDirty, onSaved } = {}) {
     <label className="flex items-center justify-between py-2 border-b border-dashed" style={{ borderColor: 'var(--m-line)' }}>
       <span className="text-[13px]">{l.label}</span>
       <button type="button" onClick={() => toggle(l.k)}
-        className="w-10 h-[22px] rounded-full relative transition"
+        className="w-12 h-[26px] shrink-0 rounded-full relative transition"
         style={{ background: cfg[l.k] ? '#16a34a' : '#cbd5e1' }}>
-        <span className="absolute w-[18px] h-[18px] rounded-full bg-white top-[2px] transition-all"
-          style={cfg[l.k] ? { right: 2 } : { left: 2 }} />
+        <span className="absolute w-5 h-5 rounded-full bg-white top-[3px] transition-all"
+          style={cfg[l.k] ? { right: 3 } : { left: 3 }} />
       </button>
     </label>
   );

@@ -64,6 +64,9 @@ class ApplyManagerTemplate extends Command
         // Thu chi: transactions.* gồm approve + pay · categories chỉ view
         'finance.transactions.view', 'finance.transactions.create', 'finance.transactions.edit', 'finance.transactions.delete', 'finance.transactions.approve', 'finance.transactions.pay',
         'finance.categories.view',
+        // Đợt 1 khóa cổng quyền (2026-12-11): ca két POS có lá riêng —
+        // QLCH thao tác ca tại POS như thu ngân.
+        'finance.shifts.view', 'finance.shifts.operate',
         // Khách hàng: customers.* trừ minigame.edit
         'customers.list.view', 'customers.list.create', 'customers.list.edit', 'customers.list.delete', 'customers.list.points',
         'customers.tiers.view', 'customers.tiers.edit',
@@ -102,12 +105,7 @@ class ApplyManagerTemplate extends Command
         $order = array_flip($grantable);
         $template = self::TEMPLATE;
         usort($template, fn ($a, $b) => ($order[$a] ?? 9999) <=> ($order[$b] ?? 9999));
-        $templateSet = $template;
-        sort($templateSet);
 
-        // Tập mặc định sau chuyển đổi §5 của QLCH = toàn bộ lá cấp được.
-        $defaultSet = $grantable;
-        sort($defaultSet);
 
         $roles = Role::where('name', self::ROLE_NAME)->orderBy('id')->get();
         if ($roles->isEmpty()) {
@@ -117,35 +115,27 @@ class ApplyManagerTemplate extends Command
 
         foreach ($roles as $role) {
             $before = array_values(array_unique($role->permissions ?? []));
-            $beforeSet = $before;
-            sort($beforeSet);
 
-            // Đã ở mẫu -> idempotent, không đổi.
-            if ($beforeSet === $templateSet) {
-                $this->line("Role #{$role->id} {$role->name}: đã ở mẫu §6 (" . count($template) . ' lá), không đổi.');
+            // Đợt 1 khóa cổng quyền (2026-12-11, vá §PD): CỘNG THÊM lá mẫu
+            // còn thiếu, KHÔNG BAO GIỜ gỡ lá nào — vai mẫu nhận diện theo
+            // tên chức vụ, tập lá hiện tại lệch mẫu đời trước (production:
+            // Thu ngân 8 lá, QLCH 154 lá) vẫn được cấp bổ sung phần thiếu;
+            // lá tùy biến tay được giữ nguyên vì chỉ cộng, không đè.
+            $missing = array_values(array_diff($template, $before));
+            if ($missing === []) {
+                $this->line("Role #{$role->id} {$role->name}: đã đủ " . count($template) . ' lá mẫu, không đổi.');
                 continue;
             }
 
-            // Lệch cả mẫu lẫn tập mặc định -> đã tùy biến tay: bỏ qua + cảnh báo.
-            if ($beforeSet !== $defaultSet) {
-                $this->warn("Role #{$role->id} {$role->name}: tập quyền hiện tại (" . count($before) . ' lá) lệch tập mặc định sau chuyển đổi — BỎ QUA, không đè tùy biến.');
-                $this->line('  Hiện tại: ' . implode(', ', $before));
-                Log::warning('permissions:apply-manager-template skipped', [
-                    'role_id' => $role->id, 'role' => $role->name, 'before' => $before,
-                    'reason' => 'tap-quyen-lech-mac-dinh',
-                ]);
-                continue;
-            }
-
-            // Đúng tập mặc định -> áp mẫu, log trước/sau như migrate-tree.
-            $this->info("Role #{$role->id} {$role->name}: " . count($before) . ' lá mặc định → ' . count($template) . ' lá mẫu §6.');
-            $this->line('  Trước: ' . implode(', ', $before));
-            $this->line('  Sau:   ' . implode(', ', $template));
+            $after = array_values(array_unique(array_merge($before, $missing)));
+            usort($after, fn ($a, $b) => ($order[$a] ?? 9999) <=> ($order[$b] ?? 9999));
+            $this->info("Role #{$role->id} {$role->name}: " . count($before) . ' lá → ' . count($after) . ' lá (cộng thêm ' . count($missing) . ' lá mẫu còn thiếu, không gỡ lá nào).');
+            $this->line('  Cộng thêm: ' . implode(', ', $missing));
             Log::info('permissions:apply-manager-template', [
                 'role_id' => $role->id, 'role' => $role->name,
-                'before' => $before, 'after' => $template,
+                'before' => $before, 'added' => $missing, 'after' => $after,
             ]);
-            $role->permissions = $template;
+            $role->permissions = $after;
             $role->save();
         }
 

@@ -31,11 +31,15 @@ class Account extends Model
         return $this->hasMany(Transaction::class, 'account_id');
     }
 
-    /** Số dư hiện tại = số dư đầu + tổng thu (paid) - tổng chi (paid). */
+    /**
+     * Số dư hiện tại = số dư đầu + tổng thu - tổng chi theo cơ số tiền
+     * hiệu lực (Đợt 2, 2026-12-12: đã duyệt, loại chờ duyệt + đã từ chối
+     * — trước đây tính cả hai).
+     */
     public function currentBalance(): float
     {
-        $income = (float) $this->transactions()->where('type', 'income')->where('status', 'paid')->sum('amount');
-        $expense = (float) $this->transactions()->where('type', 'expense')->where('status', 'paid')->sum('amount');
+        $income = (float) $this->transactions()->effective()->where('type', 'income')->sum('amount');
+        $expense = (float) $this->transactions()->effective()->where('type', 'expense')->sum('amount');
         return (float) $this->opening_balance + $income - $expense;
     }
 }

@@ -16,7 +16,7 @@ const imgSrc = (u) => {
   catch { return u; }
 };
 
-const TYPE_LABELS_FB = { percent: 'Theo phần trăm', fixed: 'Theo số tiền', fixed_price: 'Đồng giá', gift: 'Tặng món', shipping: ' Giảm/miễn phí vận chuyển' };
+const TYPE_LABELS_FB = { percent: 'Theo phần trăm', fixed: 'Theo số tiền', fixed_price: 'Đồng giá', gift: 'Tặng món', bogo: 'Mua 1 tặng 1', shipping: ' Giảm/miễn phí vận chuyển' };
 const SCOPE_LABELS_FB = { order: 'Hóa đơn', category: 'Danh mục', menu: 'Thực đơn', product: 'Mặt hàng' };
 const DAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
@@ -26,60 +26,60 @@ const TRIGGER_HELP = {
     '': {
         label: 'Không (thủ công)',
         desc: 'Khuyến mại thường: tự áp dụng khi đơn đủ điều kiện, không phát coupon vào ví khách.',
-        sample: '{}', sample_note: 'Không cần tham số thêm.', suggest_days: 7,
+        sample: '{}', sample_note: 'Không cần thông số thêm.', suggest_days: 7,
     },
     manual: {
         label: 'Thủ công — khách tự lấy trong ví (CP-04/CP-05/CP-09)',
         desc: 'Coupon nằm trong mục "Ưu đãi" trên Mini App, khách tự bấm lấy. Dùng cho deal giờ vàng, BOGO theo đợt.',
-        sample: '{}', sample_note: 'Không cần tham số thêm.', suggest_days: 1,
+        sample: '{}', sample_note: 'Không cần thông số thêm. Mức giảm và điều kiện dùng coupon cài ở các ô bên dưới.', suggest_days: 1,
     },
     first_order: {
-        label: 'CP-01 · Đơn đầu tiên',
-        desc: 'Hệ thống tự tặng coupon cho khách ngay khi họ đặt đơn đầu tiên trên Mini App.',
-        sample: '{\n  "max_gift_value": 45000,\n  "gift_product_ids": []\n}',
-        sample_note: 'max_gift_value: trị giá tối đa của món quà (đ). gift_product_ids: id các món được chọn làm quà — để [] nếu dùng ô "Món tặng" bên dưới.',
+        label: 'CP-01 · Mua 1 tặng 1 đơn đầu',
+        desc: 'Khách mới đã liên kết số điện thoại nhận coupon Mua 1 tặng 1 trong Ví ưu đãi để dùng ngay ở đơn đầu tiên. Mỗi khách mới chỉ nhận 1 coupon đơn đầu (ưu tiên mã mời, rồi từ sàn, rồi thường).',
+        sample: '{\n  "gift_mode": "same_item",\n  "buy_quantity": 1,\n  "require_phone_linked": true\n}',
+        sample_note: 'Cách tặng cài ở ô "Cách tặng món" bên dưới: tặng chính món đang mua hoặc món tặng cố định.',
         suggest_days: 7,
     },
     referral: {
-        label: 'CP-02 · Giới thiệu bạn',
-        desc: 'Khi bạn mới đặt đơn đầu tiên, cả người giới thiệu và bạn mới đều được tặng coupon.',
+        label: 'CP-02 · Rủ bạn — cả hai Mua 1 tặng 1',
+        desc: 'Bạn mới nhận coupon Mua 1 tặng 1 cho đơn đầu tiên. Khi bạn hoàn thành đơn đầu đạt mức tối thiểu, người mời cũng nhận coupon Mua 1 tặng 1.',
         sample: '{\n  "referral_min_order": 50000\n}',
-        sample_note: 'referral_min_order: đơn đầu của bạn mới phải từ số tiền này trở lên thì cả hai mới được thưởng (đ).',
+        sample_note: 'Cài ở ô bên dưới: đơn đầu của bạn mới phải từ bao nhiêu tiền trở lên thì cả hai mới được thưởng.',
         suggest_days: 30,
     },
     stamp: {
         label: 'CP-03 · Tích tem',
-        desc: 'Khách tích đủ số tem sẽ tự nhận coupon đổi quà.',
+        desc: '1 đơn Mini App hoàn thành đủ số cốc tối thiểu = 1 tem. Không tính theo tiền, đơn nhiều ly vẫn 1 tem. Đủ số tem yêu cầu, hệ tự cấp coupon tặng 1 món cố định (ô "Món tặng" bên dưới) vào ví khách.',
         sample: '{\n  "stamps_required": 5,\n  "window_days": 30,\n  "min_cups_per_order": 1,\n  "max_gift_value": 45000\n}',
-        sample_note: 'stamps_required: số tem cần để đổi quà. window_days: tem chỉ tính trong X ngày gần nhất. min_cups_per_order: mỗi đơn phải có ít nhất X cốc mới được tính tem. max_gift_value: trị giá tối đa của quà (đ).',
+        sample_note: 'Cài ở các ô bên dưới: số tem cần để đổi quà · tem chỉ tính trong bao nhiêu ngày gần nhất · mỗi đơn ít nhất bao nhiêu cốc mới được tính tem · trị giá tối đa của quà.',
         suggest_days: 30,
     },
     inactive: {
         label: 'CP-06 · 14 ngày không đơn ("Nhớ bạn")',
         desc: 'Tự gửi coupon cho khách đã lâu không đặt đơn, kéo khách quay lại quán.',
         sample: '{\n  "inactive_days": 14\n}',
-        sample_note: 'inactive_days: số ngày không có đơn thì gửi coupon. Hiệu lực nên để 3 ngày (72 giờ) để tạo cảm giác gấp.',
+        sample_note: 'Cài ở ô bên dưới: khách bao nhiêu ngày không có đơn thì gửi coupon. Hiệu lực coupon nên để 3 ngày (72 giờ) để tạo cảm giác gấp.',
         suggest_days: 3,
     },
     birthday: {
         label: 'CP-07 · Sinh nhật',
-        desc: 'Tự tặng coupon quà sinh nhật cho khách trong tháng sinh nhật.',
+        desc: 'Tự tặng coupon tặng 1 món cố định (ô "Món tặng" bên dưới) cho khách trong tháng sinh nhật.',
         sample: '{\n  "max_gift_value": 55000\n}',
-        sample_note: 'max_gift_value: trị giá tối đa của quà sinh nhật (đ).',
+        sample_note: 'Cài ở ô bên dưới: trị giá tối đa của quà sinh nhật.',
         suggest_days: 30,
     },
     new_product: {
         label: 'CP-08 · Món mới',
         desc: 'Tặng coupon dùng thử khi quán ra món mới.',
         sample: '{\n  "new_product_ids": [],\n  "target_category_ids": []\n}',
-        sample_note: 'new_product_ids: id các món mới. target_category_ids: id nhóm món được giảm — để [] nếu áp dụng mọi món.',
+        sample_note: 'Cài ở các ô bên dưới: tích chọn các món mới và nhóm món được giảm (để trống nhóm món = áp dụng mọi món).',
         suggest_days: 7,
     },
     next_order: {
         label: 'CP-10 · Đơn tiếp theo',
         desc: 'Sau khi khách hoàn tất 1 đơn, tự tặng coupon dùng cho đơn kế tiếp (chỉ Mini App).',
         sample: '{}',
-        sample_note: 'Không cần tham số thêm — mức giảm lấy từ ô "Giảm giá (%)" bên dưới.',
+        sample_note: 'Không cần thông số thêm — mức giảm lấy từ ô "Giảm giá" bên dưới.',
         suggest_days: 7,
     },
 };
@@ -88,27 +88,24 @@ const TRIGGER_HELP = {
 // suy field nhập liệu từ JSON mẫu của từng trigger.
 // type: 'number' → ô nhập số; 'products' → checklist món; 'categories' → checklist nhóm món.
 const TRIGGER_FIELDS = {
-    first_order: [
-        { key: 'max_gift_value', type: 'number', label: 'Trị giá tối đa của món quà (đ)', hint: 'Món quà tặng không vượt quá số tiền này.' },
-        { key: 'gift_product_ids', type: 'products', label: 'Các món được chọn làm quà', hint: 'Để trống nếu dùng ô "Món tặng" ở bên dưới.' },
-    ],
+    first_order: [],
     referral: [
-        { key: 'referral_min_order', type: 'number', label: 'Đơn đầu của bạn mới tối thiểu (đ)', hint: 'Đơn đầu từ số này trở lên thì cả người giới thiệu và bạn mới đều được thưởng.' },
+        { key: 'referral_min_order', type: 'number', label: 'Đơn đầu của bạn mới tối thiểu (đ)', hint: 'Đơn đầu của bạn mới từ số này trở lên và hoàn thành thì người mời nhận coupon Mua 1 tặng 1.' },
     ],
     stamp: [
-        { key: 'stamps_required', type: 'number', label: 'Số tem cần để đổi quà', hint: '' },
-        { key: 'window_days', type: 'number', label: 'Tem chỉ tính trong X ngày gần nhất', hint: '' },
-        { key: 'min_cups_per_order', type: 'number', label: 'Mỗi đơn ít nhất X cốc mới tính tem', hint: '' },
-        { key: 'max_gift_value', type: 'number', label: 'Trị giá tối đa của quà (đ)', hint: '' },
+        { key: 'stamps_required', type: 'number', label: 'Số tem cần để đổi quà', hint: 'Đủ số tem này, hệ tự cấp coupon đổi quà vào ví khách.' },
+        { key: 'window_days', type: 'number', label: 'Tem chỉ tính trong bao nhiêu ngày gần nhất', hint: 'Tem cũ hơn khoảng này không còn được tính.' },
+        { key: 'min_cups_per_order', type: 'number', label: 'Mỗi đơn ít nhất bao nhiêu cốc mới tính tem', hint: 'Đơn hoàn thành đủ số cốc này được 1 tem; đơn nhiều ly vẫn chỉ 1 tem.' },
+        { key: 'max_gift_value', type: 'number', label: 'Trị giá tối đa của quà (đ)', hint: 'Coupon quà đổi được món trị giá tối đa số tiền này.' },
     ],
     inactive: [
-        { key: 'inactive_days', type: 'number', label: 'Số ngày không có đơn thì gửi coupon', hint: '' },
+        { key: 'inactive_days', type: 'number', label: 'Số ngày không có đơn thì gửi coupon', hint: 'Khách im lặng đủ số ngày này sẽ nhận coupon vào ví.' },
     ],
     birthday: [
-        { key: 'max_gift_value', type: 'number', label: 'Trị giá tối đa của quà sinh nhật (đ)', hint: '' },
+        { key: 'max_gift_value', type: 'number', label: 'Trị giá tối đa của quà sinh nhật (đ)', hint: 'Coupon quà sinh nhật đổi được món trị giá tối đa số tiền này.' },
     ],
     new_product: [
-        { key: 'new_product_ids', type: 'products', label: 'Các món mới', hint: '' },
+        { key: 'new_product_ids', type: 'products', label: 'Các món mới', hint: 'Tích chọn các món mới muốn khách dùng thử.' },
         { key: 'target_category_ids', type: 'categories', label: 'Nhóm món được giảm', hint: 'Để trống = áp dụng mọi món.' },
     ],
     // '': Không có tham số riêng. 'manual': tham số theo đợt (nhập ở Nâng cao). 'next_order': không cần tham số thêm.
@@ -140,7 +137,7 @@ export default function Promotions() {
 
     const emptyForm = () => ({
         name: '', code: '', type: 'percent', value: '', scope: 'order', scope_ids: [],
-        min_order_amount: 0, min_order_enabled: false, max_discount_amount: '', per_customer_limit: '', gift_product_id: '', gift_quantity: 1,
+        min_order_amount: 0, min_order_enabled: false, max_discount_amount: '', per_customer_limit: '', gift_product_id: '', gift_quantity: 1, gift_mode: 'same_item',
         target: 'all', tier_ids: [], starts_at: '', expires_at: '', has_expires: false,
         days_of_week: [], use_days: false, time_from: '', time_to: '', use_time: false,
         channels: [], is_active: true, banner_url: '', // Spec kênh bán hàng: [] = mọi kênh (mặc định nhóm store khi tạo mới)
@@ -221,7 +218,7 @@ export default function Promotions() {
             lastValidExtra.current = p;
             setErrs((prev) => { const n = { ...prev }; delete n.auto_extra; return n; });
         } else {
-            setErrs((prev) => ({ ...prev, auto_extra: 'Chuỗi JSON chưa đúng cú pháp. Sửa lại cho đúng hoặc bấm "Chèn mẫu".' }));
+            setErrs((prev) => ({ ...prev, auto_extra: 'Thông số kỹ thuật chưa đúng định dạng. Sửa lại hoặc bấm "Chèn mẫu" ở trên.' }));
         }
     };
 
@@ -321,7 +318,7 @@ export default function Promotions() {
                     auto_extra: Object.keys(_extra).length ? JSON.stringify(_extra, null, 2) : '{}',
                     min_order_amount: p.min_order_amount ?? 0, min_order_enabled: Number(p.min_order_amount) > 0, max_discount_amount: p.max_discount_amount ?? '',
                     per_customer_limit: p.per_customer_limit ?? '',
-                    gift_product_id: p.gift_product_id || '', gift_quantity: p.gift_quantity || 1,
+                    gift_product_id: p.gift_product_id || '', gift_quantity: p.gift_quantity || 1, gift_mode: _ac.gift_mode || (p.gift_product_id ? 'fixed' : 'same_item'),
                     target: p.target, tier_ids: p.tier_ids || [],
                     starts_at: p.starts_at ? p.starts_at.slice(0, 16) : '', expires_at: p.expires_at ? p.expires_at.slice(0, 16) : '',
                     has_expires: !!p.expires_at,
@@ -343,13 +340,13 @@ export default function Promotions() {
         const e = {};
         if (!(form.name || '').trim()) e.name = 'Vui lòng nhập tên khuyến mại.';
         if (form.code && form.code.trim().length > 20) e.code = 'Mã coupon tối đa 20 ký tự.';
-        if (form.type !== 'gift' && form.type !== 'shipping' && !(Number(form.value) > 0)) e.value = 'Vui lòng nhập giá trị khuyến mại lớn hơn 0.';
-        if (form.type === 'gift' && !form.gift_product_id) e.gift_product_id = 'Vui lòng chọn món sẽ tặng cho khách.';
+        if (form.type !== 'gift' && form.type !== 'bogo' && form.type !== 'shipping' && !(Number(form.value) > 0)) e.value = 'Vui lòng nhập giá trị khuyến mại lớn hơn 0.';
+        if ((form.type === 'gift' || form.type === 'bogo') && form.gift_mode === 'fixed' && !form.gift_product_id) e.gift_product_id = 'Tặng món cố định: vui lòng chọn món sẽ tặng cho khách.';
         if (form.min_order_enabled && !(Number(form.min_order_amount) > 0)) e.min_order_amount = 'Đã bật đơn tối thiểu — nhập số tiền lớn hơn 0.';
         if (form.type !== 'shipping' && form.scope !== 'order' && form.scope_ids.length === 0) e.scope_ids = `Vui lòng chọn ít nhất 1 ${SCOPE_LABELS[form.scope].toLowerCase()} áp dụng.`;
         if (form.auto_trigger) {
             try { JSON.parse(form.auto_extra || '{}'); }
-            catch { e.auto_extra = 'Chuỗi JSON chưa đúng cú pháp. Hãy bấm "Chèn mẫu" để lấy ví dụ đúng rồi sửa số.'; }
+            catch { e.auto_extra = 'Thông số kỹ thuật chưa đúng định dạng. Hãy bấm "Chèn mẫu" để lấy thông số đúng rồi sửa lại ở các ô có nhãn.'; }
         }
         if (Object.keys(e).length) { setErrs(e); return; }
         setErrs({});
@@ -372,17 +369,21 @@ export default function Promotions() {
                     autoConfig = { ...autoConfig, ...extra };
                 } catch { /* bỏ qua JSON lỗi */ }
             }
+            if (form.type === 'gift' || form.type === 'bogo') {
+                autoConfig = { ...(autoConfig || {}), gift_mode: form.gift_mode };
+                if (form.type === 'bogo') autoConfig.buy_quantity = autoConfig.buy_quantity || 1;
+            }
             const payload = {
                 // SPEC-02b: defensive — startEdit cũ từng để form.code undefined gây TypeError "Lưu thất bại" không lý do
                 name: (form.name || '').trim(), code: (form.code || '').trim().toUpperCase() || null,
                 type: form.type,
-                value: form.type === 'gift' ? null : Number(form.value),
+                value: (form.type === 'gift' || form.type === 'bogo') ? 0 : Number(form.value),
                 scope: form.type === 'shipping' ? 'order' : form.scope, // Gói 10c: KM ship luôn áp dụng cả hóa đơn
                 scope_ids: form.scope === 'order' ? null : form.scope_ids,
                 min_order_amount: form.min_order_enabled ? Number(form.min_order_amount) || 0 : 0,
                 max_discount_amount: form.max_discount_amount ? Number(form.max_discount_amount) : null,
                 per_customer_limit: form.per_customer_limit ? Number(form.per_customer_limit) : null, // RT-03 (2026-11-13): trống = không giới hạn
-                gift_product_id: form.type === 'gift' ? Number(form.gift_product_id) : null,
+                gift_product_id: (form.type === 'gift' || form.type === 'bogo') && form.gift_mode === 'fixed' && form.gift_product_id ? Number(form.gift_product_id) : null,
                 gift_quantity: Number(form.gift_quantity) || 1,
                 target: form.target, tier_ids: form.target === 'tier' ? form.tier_ids : null,
                 starts_at: form.starts_at || null,
@@ -456,8 +457,9 @@ export default function Promotions() {
         if (form.type === 'fixed') return `${Number(form.value || 0).toLocaleString('vi-VN')}đ`;
         if (form.type === 'fixed_price') return `Đồng giá ${Number(form.value || 0).toLocaleString('vi-VN')}đ`;
         if (form.type === 'shipping') return Number(form.value) > 0 ? `Giảm ${Number(form.value).toLocaleString('vi-VN')}đ phí ship` : 'Miễn phí vận chuyển';
+        if (form.gift_mode === 'same_item') return `Mua 1 tặng ${form.gift_quantity} chính món đang mua`;
         const gp = products.find((p) => p.id === Number(form.gift_product_id));
-        return `Tặng ${form.gift_quantity} × ${gp?.name || '...'}`;
+        return `Tặng ${form.gift_quantity} × ${gp?.name || '...'} (món cố định)`;
     };
 
     const scopeItems = () => {
@@ -470,10 +472,14 @@ export default function Promotions() {
         return [];
     };
 
+    // Vá vỡ hình công tắc (2026-11-25): bản cũ 40×22 lại KHÔNG khóa
+    // flexShrink — nằm trong hàng flex cạnh khối chữ dài (thẻ "Cho phép
+    // cộng dồn với coupon") thì thân bị bóp gần như mất hẳn, núm treo ra
+    // ngoài rìa. Về đúng chuẩn 48×26 + flexShrink 0 + núm 20px nằm gọn.
     const Switch = ({ on, onClick }) => (
         <button type="button" onClick={onClick}
-            style={{ width: 40, height: 22, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', background: on ? 'var(--m-primary)' : '#d1d5db', transition: 'background .2s' }}>
-            <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 16, height: 16, borderRadius: '50%', background: '#fff', transition: 'left .2s', boxShadow: '0 1px 3px rgba(0,0,0,.3)' }} />
+            style={{ width: 48, height: 26, flexShrink: 0, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', background: on ? 'var(--m-primary)' : '#d1d5db', transition: 'background .2s' }}>
+            <span style={{ position: 'absolute', top: 3, left: on ? 25 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', transition: 'left .2s', boxShadow: '0 1px 3px rgba(0,0,0,.3)' }} />
         </button>
     );
 
@@ -481,8 +487,8 @@ export default function Promotions() {
     if (mode === 'form') {
         return (
             <AdminLayout>
-                <div className="p-6 max-w-[1200px] mx-auto">
-                    <button onClick={() => setMode('list')} className="text-xs font-semibold hover:underline mb-2" style={{ color: 'var(--m-ink-soft)' }}>‹ Quay lại danh sách khuyến mại</button>
+                <div className="p-6 w-full">
+                    <button onClick={() => setMode('list')} className="m-act hover:underline mb-2" style={{ color: 'var(--m-ink-soft)' }}>‹ Quay lại danh sách khuyến mại</button>
                     <h1 className="text-xl font-bold mb-4" style={{ color: 'var(--m-ink)' }}>{editing ? 'Sửa khuyến mại' : 'Thêm mới khuyến mại'}</h1>
 
                     <div className="grid lg:grid-cols-3 gap-4 items-start">
@@ -497,11 +503,11 @@ export default function Promotions() {
                             {/* SPEC-02: mã coupon + cấu hình trigger tự động */}
                             {/* SPEC-02b: thêm hướng dẫn từng trường + gợi ý JSON mẫu theo trigger */}
                             <div className="m-card p-4">
-                                <h3 className="text-xs font-bold uppercase mb-1" style={{ color: 'var(--m-ink-soft)' }}>Mã coupon & Trigger tự động (SPEC-02)</h3>
+                                <h3 className="text-xs font-bold uppercase mb-1" style={{ color: 'var(--m-ink-soft)' }}>Mã coupon & tự động phát coupon</h3>
                                 <div className="text-[12px] mb-3" style={{ color: 'var(--m-ink-faint)' }}>
                                     Phần này chỉ cần điền khi muốn hệ thống <b>tự phát coupon vào ví khách</b>. Khuyến mại thường (tự áp dụng khi đơn đủ điều kiện) thì bỏ qua.
                                 </div>
-                                <div className="grid grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div>
                                         <label className="m-label">Mã coupon (CP-01...CP-10)</label>
                                         <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
@@ -515,7 +521,7 @@ export default function Promotions() {
                                         </div>
                                     </div>
                                     <div>
-                                        <label className="m-label">Trigger tự động</label>
+                                        <label className="m-label">Cách tự động phát coupon</label>
                                         <select value={form.auto_trigger}
                                             onChange={(e) => {
                                                 const v = e.target.value;
@@ -555,7 +561,7 @@ export default function Promotions() {
                                     </div>
                                 </div>
                                 {form.auto_trigger && TRIGGER_HELP[form.auto_trigger] && (
-                                    <div className="mt-3 rounded-lg p-3 text-[12px] leading-relaxed" style={{ background: 'var(--m-bg-soft)', border: '1px solid var(--m-line)' }}>
+                                    <div className="mt-3 p-3 text-[12px] leading-relaxed" style={{ background: 'var(--m-bg-soft)', border: '1px solid var(--m-line)', borderRadius: 2, color: 'var(--m-ink)' }}>
                                         <div className="font-semibold mb-1">{TRIGGER_HELP[form.auto_trigger].label}</div>
                                         <div style={{ color: 'var(--m-ink-soft)' }}>{TRIGGER_HELP[form.auto_trigger].desc}</div>
                                         <div className="mt-1" style={{ color: 'var(--m-ink-soft)' }}>{TRIGGER_HELP[form.auto_trigger].sample_note}</div>
@@ -563,21 +569,21 @@ export default function Promotions() {
                                 )}
                                 {/* SPEC-02c: form động theo trigger — không cần đụng JSON */}
                                 {form.auto_trigger && (TRIGGER_FIELDS[form.auto_trigger] || []).length > 0 && (
-                                    <div className="mt-3 rounded-lg p-3" style={{ background: 'var(--m-bg-soft)', border: '1px solid var(--m-line)' }}>
+                                    <div className="mt-3 p-3" style={{ background: 'var(--m-bg-soft)', border: '1px solid var(--m-line)', borderRadius: 2, color: 'var(--m-ink)' }}>
                                         <div className="flex items-center justify-between mb-2">
-                                            <span className="text-[12px] font-semibold">Thông số cho trigger này</span>
-                                            <button type="button" className="m-btn m-btn-sm" onClick={applySample}>Chèn mẫu</button>
+                                            <span className="text-[12px] font-semibold">Thông số của chương trình này</span>
+                                            <button type="button" className="m-btn m-btn-sm" style={{ minHeight: 40 }} onClick={applySample}>Chèn mẫu</button>
                                         </div>
-                                        <div className="grid grid-cols-2 gap-3">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             {TRIGGER_FIELDS[form.auto_trigger].map((f) => (
-                                                <div key={f.key} className={f.type === 'number' ? '' : 'col-span-2'}>
+                                                <div key={f.key} className={f.type === 'number' ? '' : 'sm:col-span-2'}>
                                                     <label className="m-label">{f.label}</label>
                                                     {f.type === 'number' ? (
                                                         <input type="number" min="0" className="m-input w-full"
                                                             value={lastValidExtra.current[f.key] ?? ''}
                                                             onChange={(e) => updField(f.key, e.target.value === '' ? '' : Number(e.target.value))} />
                                                     ) : (
-                                                        <div className="max-h-36 overflow-y-auto rounded p-2 bg-white" style={{ border: '1px solid var(--m-line)' }}>
+                                                        <div className="max-h-36 overflow-y-auto p-2" style={{ border: '1px solid var(--m-line)', borderRadius: 2, background: 'var(--m-surface)' }}>
                                                             {(f.type === 'products' ? products : categories).map((it) => {
                                                                 const arr = lastValidExtra.current[f.key] || [];
                                                                 const checked = arr.includes(it.id);
@@ -602,20 +608,19 @@ export default function Promotions() {
                                 {/* SPEC-02c: JSON thu gọn — chỉ người rành mở; đồng bộ 2 chiều với các ô trên */}
                                 <div className="mt-3">
                                     <button type="button" onClick={() => setShowAdv((v) => !v)}
-                                        className="text-[12px] font-semibold flex items-center gap-1" style={{ color: 'var(--m-ink-soft)' }}>
-                                        <span>{showAdv ? '▾' : '▸'}</span> Nâng cao (JSON)
+                                        className="text-[12px] font-semibold flex items-center gap-1" style={{ color: 'var(--m-ink-soft)', minHeight: 40 }}>
+                                        <span>{showAdv ? '▾' : '▸'}</span> Nâng cao dành cho kỹ thuật
                                         <span className="font-normal" style={{ color: 'var(--m-ink-faint)' }}>— chỉ dành cho người rành kỹ thuật</span>
                                     </button>
                                     {showAdv && (
                                         <div className="mt-2">
                                             <textarea value={form.auto_extra} onChange={onExtraChange}
                                                 className="m-input w-full font-mono text-[12px] mt-1" rows={4}
-                                                placeholder='{"stamps_required": 5}' style={errStyle('auto_extra')} />
+                                                placeholder='Thông số kỹ thuật của chương trình' style={errStyle('auto_extra')} />
                                             <FE k="auto_extra" />
                                             <div className="text-[11.5px] mt-1 leading-snug" style={{ color: 'var(--m-ink-faint)' }}>
-                                                JSON là cách ghi tham số cho máy đọc, dạng <span className="font-mono">{'{"tên_tham_số": giá_trị}'}</span>.
-                                                Sửa ở đây sẽ tự cập nhật các ô bên trên (và ngược lại).
-                                                Mọi mức giảm/ngưỡng đều chỉnh ở đây, không có số nào bị ghi cứng trong code.
+                                                Phần này là thông số kỹ thuật cho máy đọc — quản lý thường không cần mở,
+                                                cứ chỉnh ở các ô có nhãn tiếng Việt bên trên. Sửa ở đây sẽ tự cập nhật các ô bên trên (và ngược lại).
                                             </div>
                                         </div>
                                     )}
@@ -646,7 +651,7 @@ export default function Promotions() {
                                             }} />
                                     </label>
                                     {form.banner_url && (
-                                        <button type="button" onClick={() => setForm({ ...form, banner_url: '' })} className="text-[13px] text-red-600 hover:underline">Xóa ảnh</button>
+                                        <button type="button" onClick={() => setForm({ ...form, banner_url: '' })} className="m-act text-red-600 hover:underline">Xóa ảnh</button>
                                     )}
                                     <span className="text-[11px]" style={{ color: 'var(--m-ink-faint)' }}>Tỉ lệ 32:9 (VD 1600×450), jpg/png/webp ≤ 1MB. Hiện trong mục Thành viên trên Mini App. Ảnh lệch tỉ lệ sẽ tự cắt phần trên/dưới, lấy giữa ảnh — đặt nội dung chính ở giữa khung.</span>
                                 </div>
@@ -661,7 +666,7 @@ export default function Promotions() {
                                             {Object.entries(TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                                         </select>
                                     </div>
-                                    {form.type !== 'gift' ? (
+                                    {(form.type !== 'gift' && form.type !== 'bogo') ? (
                                         <div>
                                             <label className="m-label">{valueLabel()} <span style={{ color: 'var(--m-danger)' }}>*</span></label>
                                             <input type="number" min="0" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })}
@@ -671,6 +676,19 @@ export default function Promotions() {
                                     ) : (
                                         <>
                                             <div>
+                                                <label className="m-label">Cách tặng món</label>
+                                                <select value={form.gift_mode} onChange={(e) => setForm({ ...form, gift_mode: e.target.value })} className="m-input m-select w-full">
+                                                    <option value="same_item">Tặng chính món đang mua</option>
+                                                    <option value="fixed">Tặng món cố định</option>
+                                                </select>
+                                                <div className="text-[12px] mt-1" style={{ color: 'var(--m-ink-faint)' }}>
+                                                    {form.gift_mode === 'same_item'
+                                                        ? 'Khách mua món nào được tặng thêm chính món đó (kèm size đã chọn).'
+                                                        : 'Khách được tặng đúng món cố định chọn ở ô bên cạnh, size mặc định.'}
+                                                </div>
+                                            </div>
+                                            {form.gift_mode === 'fixed' && (
+                                            <div>
                                                 <label className="m-label">Món tặng <span style={{ color: 'var(--m-danger)' }}>*</span></label>
                                                 <select value={form.gift_product_id} onChange={(e) => setForm({ ...form, gift_product_id: e.target.value })} className="m-input m-select w-full" style={errStyle('gift_product_id')}>
                                                     <option value="">-- Chọn món --</option>
@@ -679,6 +697,7 @@ export default function Promotions() {
                                                 </select>
                                                 <FE k="gift_product_id" />
                                             </div>
+                                            )}
                                             <div>
                                                 <label className="m-label">Số lượng tặng</label>
                                                 <input type="number" min="1" value={form.gift_quantity} onChange={(e) => setForm({ ...form, gift_quantity: e.target.value })} className="m-input w-full" />
@@ -701,7 +720,7 @@ export default function Promotions() {
                                         {renderMinOrderField()}
                                     </div>
                                 )}
-                                {form.type === 'gift' && (
+                                {(form.type === 'gift' || form.type === 'bogo') && (
                                     <div className="mt-3 w-1/2 pr-2">
                                         {renderMinOrderField()}
                                     </div>
@@ -835,7 +854,7 @@ export default function Promotions() {
                                             <div className="flex items-center justify-between mb-1">
                                                 <span className="text-xs font-bold uppercase" style={{ color: 'var(--m-ink-soft)' }}>{CH_CAT_LABELS[cat]}</span>
                                                 <button type="button" onClick={() => toggleChannelGroup(cat)}
-                                                    className="text-xs font-medium" style={{ color: 'var(--m-primary)' }}>
+                                                    className="m-act" style={{ color: 'var(--m-primary)' }}>
                                                     {allIn ? 'Bỏ chọn cả nhóm' : 'Chọn cả nhóm'}
                                                 </button>
                                             </div>
@@ -897,7 +916,7 @@ export default function Promotions() {
     // ================= LIST =================
     return (
         <AdminLayout>
-            <div className="p-6 max-w-[1200px] mx-auto">
+            <div className="p-6 w-full">
                 <div className="flex items-center justify-between mb-4">
                     <div>
                         <h1 className="text-xl font-bold" style={{ color: 'var(--m-ink)' }}>Khuyến mại</h1>
@@ -950,7 +969,7 @@ export default function Promotions() {
                                     <td><span className="m-badge m-badge-green">{TYPE_LABELS[p.type]}</span></td>
                                     <td><span className="m-badge m-badge-gray">{SCOPE_LABELS[p.scope] || p.scope}</span></td>
                                     <td className="font-semibold m-num">
-                                        {p.type === 'percent' ? `${p.value}%` : p.type === 'gift' ? `Tặng ${p.gift_quantity} × ${p.gift_product?.name || ''}` : p.type === 'shipping' ? (Number(p.value) > 0 ? `Giảm ${Number(p.value).toLocaleString('vi-VN')}đ ship` : 'Miễn phí ship') : `${Number(p.value).toLocaleString('vi-VN')}đ`}
+                                        {p.type === 'percent' ? `${p.value}%` : (p.type === 'gift' || p.type === 'bogo') ? (p.auto_config?.gift_mode === 'same_item' ? `Mua 1 tặng ${p.gift_quantity} chính món đang mua` : `Tặng ${p.gift_quantity} × ${p.gift_product?.name || ''} (món cố định)`) : p.type === 'shipping' ? (Number(p.value) > 0 ? `Giảm ${Number(p.value).toLocaleString('vi-VN')}đ ship` : 'Miễn phí ship') : `${Number(p.value).toLocaleString('vi-VN')}đ`}
                                     </td>
                                     <td className="text-xs" style={{ color: 'var(--m-ink-soft)' }}>
                                         {fmtDate(p.starts_at) || '—'}
@@ -965,8 +984,8 @@ export default function Promotions() {
                                         </button>
                                     </td>
                                     <td className="text-right whitespace-nowrap">
-                                        <button onClick={() => startEdit(p.id)} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Sửa</button>
-                                        <button onClick={() => handleDelete(p.id)} className="text-xs font-semibold hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
+                                        <button onClick={() => startEdit(p.id)} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Sửa</button>
+                                        <button onClick={() => handleDelete(p.id)} className="m-act hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
                                     </td>
                                 </tr>
                             ))}

@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\Setting;
 use App\Models\ShiftRegistration;
 use App\Models\ShiftRegWeek;
+use App\Models\WorkSchedule;
 use App\Models\WorkShift;
 use App\Traits\ValidatesEmployeeBranch;
 use Carbon\Carbon;
@@ -105,6 +106,118 @@ class ShiftRegistrationController extends Controller
                 'can_submit' => now()->lt($deadline) && $submitsLeft > 0,
             ],
         ]);
+    }
+
+    // Lịch làm của tôi trên Hub (Đại Vương chốt demo 21/12/2026): đăng ký đã
+    // gửi của NV trong tuần (kèm trạng thái + ghi chú Quản lý + ca chính thức
+    // đã xếp nếu có) và lịch chính thức (work_schedules) cùng tuần.
+    // Cách ly: chỉ dữ kiện của chính NV phiên; lịch chính thức lọc theo phạm
+    // vi chi nhánh hiệu lực của phiên (CN phiên nếu token mang branch:{id}).
+    public function mySchedule(Request $request): JsonResponse
+    {
+        /** @var Employee $emp */
+        $emp = $request->user();
+        $v = $request->validate(['week' => 'nullable|date']);
+        $monday = Carbon::parse($v['week'] ?? now()->startOfWeek()->toDateString())->startOfWeek();
+        $days = [];
+        for ($i = 0; $i < 7; $i++) $days[] = $monday->copy()->addDays($i)->toDateString();
+        $scope = $this->effectiveBranchScope($emp);
+        $hhmm = fn ($t) => $t ? substr((string) $t, 0, 5) : null;
+
+        $scheds = WorkSchedule::with(['workShift:id,name,start_time,end_time', 'branch:id,name'])
+            ->where('employee_id', $emp->id)
+            ->whereIn('date', $days)
+            ->where(function ($q) use ($scope) {
+                $q->whereNull('branch_id');
+                if (!empty($scope)) $q->orWhereIn('branch_id', $scope);
+            })
+            ->orderBy('date')->get();
+        $schedByKey = [];
+        foreach ($scheds as $s) {
+            $schedByKey[$s->date->toDateString() . '|' . $s->work_shift_id] = $s;
+        }
+
+        $regs = ShiftRegistration::with('workShift:id,name,start_time,end_time')
+            ->where('employee_id', $emp->id)
+            ->whereIn('date', $days)
+            ->where('status', '!=', 'draft')
+            ->orderBy('date')->get();
+        $regByKey = [];
+        foreach ($regs as $r) {
+            $regByKey[$r->date->toDateString() . '|' . $r->work_shift_id] = $r;
+        }
+
+        $registrations = $regs->map(function ($r) use ($schedByKey, $hhmm) {
+            $date = $r->date->toDateString();
+            $s = $schedByKey[$date . '|' . $r->work_shift_id] ?? null;
+            return [
+                'id' => $r->id,
+                'date' => $date,
+                'work_shift_id' => $r->work_shift_id,
+                'shift_name' => $r->workShift?->name ?? '',
+                'shift_start' => $hhmm($r->workShift?->start_time),
+                'shift_end' => $hhmm($r->workShift?->end_time),
+                'status' => $r->status,
+                'handled_note' => $r->handled_note ?? null,
+                'submitted_at' => $r->updated_at?->format('Y-m-d H:i'),
+                'schedule' => $s ? [
+                    'custom_start_time' => $hhmm($s->custom_start_time),
+                    'custom_end_time' => $hhmm($s->custom_end_time),
+                    'branch_id' => $s->branch_id,
+                    'branch_name' => $s->branch?->name,
+                ] : null,
+            ];
+        })->values();
+
+        $schedules = $scheds->map(function ($s) use ($regByKey, $hhmm) {
+            $date = $s->date->toDateString();
+            $r = $regByKey[$date . '|' . $s->work_shift_id] ?? null;
+            return [
+                'id' => $s->id,
+                'date' => $date,
+                'work_shift_id' => $s->work_shift_id,
+                'shift_name' => $s->workShift?->name ?? '',
+                'shift_start' => $hhmm($s->workShift?->start_time),
+                'shift_end' => $hhmm($s->workShift?->end_time),
+                'custom_start_time' => $hhmm($s->custom_start_time),
+                'custom_end_time' => $hhmm($s->custom_end_time),
+                'branch_id' => $s->branch_id,
+                'branch_name' => $s->branch?->name,
+                'registration_status' => $r?->status,
+                'handled_note' => $r?->handled_note ?? null,
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'week_start' => $days[0],
+                'week_end' => $days[6],
+                'days' => $days,
+                'registrations' => $registrations,
+                'schedules' => $schedules,
+            ],
+        ]);
+    }
+
+    // NV hủy 1 ca đã đăng ký đang chờ duyệt (tab Ca đã đăng ký trên Hub).
+    // Chỉ hủy được đăng ký của chính mình và còn ở trạng thái submitted —
+    // ca đã duyệt/từ chối thì Quản lý đã chốt, không tự rút được nữa.
+    public function cancelRegistration(Request $request, int $id): JsonResponse
+    {
+        /** @var Employee $emp */
+        $emp = $request->user();
+        $reg = ShiftRegistration::where('id', $id)
+            ->where('employee_id', $emp->id)
+            ->first();
+        if (!$reg) {
+            return response()->json(['success' => false, 'message' => 'Không tìm thấy đăng ký ca của bạn.'], 404);
+        }
+        if ($reg->status !== 'submitted') {
+            return response()->json(['success' => false, 'message' => 'Chỉ hủy được ca đang chờ duyệt.'], 422);
+        }
+        $reg->delete();
+        return response()->json(['success' => true, 'message' => 'Đã hủy đăng ký ca.']);
     }
 
     // NV nộp/lưu nháp đăng ký cả tuần (ghi đè đăng ký tuần đó của mình)
@@ -292,12 +405,15 @@ class ShiftRegistrationController extends Controller
     // B2: duyệt đăng ký ca (chỉ khi đang chờ)
     public function approve(Request $request, int $id): JsonResponse
     {
+        $v = $request->validate(['note' => 'nullable|string|max:500']);
         $reg = ShiftRegistration::findOrFail($id);
         if ($deny = $this->denyRegBranch($request, $reg)) return $deny;
         if ($reg->status !== 'submitted') {
             return response()->json(['success' => false, 'message' => 'Chỉ duyệt được đăng ký đang chờ.'], 422);
         }
         $reg->status = 'approved';
+        // Lịch làm của tôi trên Hub (21/12): lưu ghi chú Quản lý cho NV thấy
+        if (!empty($v['note'])) $reg->handled_note = $v['note'];
         // Gói "Chờ duyệt trên Hub" (2026-10-21): ghi vết người duyệt là Employee
         $reg->handled_by_employee_id = \App\Support\ApprovalActor::ids($request->user())[1];
         $reg->save();
@@ -308,6 +424,7 @@ class ShiftRegistrationController extends Controller
     // Gán ca trước (kiểm tra sức chứa), gán OK mới duyệt → không bị duyệt mà rớt ca.
     public function approveAndAssign(Request $request, int $id): JsonResponse
     {
+        $v = $request->validate(['note' => 'nullable|string|max:500']);
         $reg = ShiftRegistration::with('employee:id,branch_id')->findOrFail($id);
         if ($deny = $this->denyRegBranch($request, $reg)) return $deny;
         if ($reg->status !== 'submitted') {
@@ -326,13 +443,16 @@ class ShiftRegistrationController extends Controller
             return $res; // lỗi (VD vượt sức chứa) → giữ nguyên chưa duyệt
         }
         $reg->status = 'approved';
+        // Lịch làm của tôi trên Hub (21/12): lưu ghi chú Quản lý cho NV thấy
+        if (!empty($v['note'])) $reg->handled_note = $v['note'];
         // Audit 2026-10-23 A1-15: ghi vết người duyệt như approve()
         $reg->handled_by_employee_id = \App\Support\ApprovalActor::ids($request->user())[1];
         $reg->save();
         return response()->json(['success' => true, 'message' => 'Đã duyệt và xếp ca.']);
     }
 
-    // B2: từ chối đăng ký ca (chỉ khi đang chờ). Chưa có cột lưu lý do → note chỉ validate, không lưu.
+    // B2: từ chối đăng ký ca (chỉ khi đang chờ). Lịch làm của tôi trên Hub
+    // (21/12): note được LƯU vào handled_note để NV thấy lý do không được xếp.
     public function reject(Request $request, int $id): JsonResponse
     {
         $v = $request->validate(['note' => 'nullable|string|max:500']);
@@ -342,6 +462,7 @@ class ShiftRegistrationController extends Controller
             return response()->json(['success' => false, 'message' => 'Chỉ từ chối được đăng ký đang chờ.'], 422);
         }
         $reg->status = 'rejected';
+        if (!empty($v['note'])) $reg->handled_note = $v['note'];
         // Gói "Chờ duyệt trên Hub" (2026-10-21): ghi vết người từ chối là Employee
         $reg->handled_by_employee_id = \App\Support\ApprovalActor::ids($request->user())[1];
         $reg->save();

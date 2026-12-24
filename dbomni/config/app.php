@@ -78,7 +78,7 @@ return [
     |
     */
 
-    'locale' => env('APP_LOCALE', 'en'),
+    'locale' => env('APP_LOCALE', 'vi'), // Đợt 4 mục B: mặc định tiếng Việt, không phụ thuộc env từng máy
 
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
 

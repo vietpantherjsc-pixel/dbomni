@@ -143,7 +143,7 @@ export default function OACard() {
                 .zoa-tx { flex: 1; min-width: 0; }
                 .zoa-t1 { font-weight: 800; font-size: 14px; color: #1f2937; }
                 .zoa-t2 { font-size: 12px; color: #8a93a6; }
-                .zoa-btn { border: 0; border-radius: 12px; font-weight: 800; font-size: 13px; padding: 11px 22px; cursor: pointer; flex-shrink: 0; background: #F5A623; color: #3a2a00; }
+                .zoa-btn { border: 0; border-radius: 12px; font-weight: 800; font-size: 13px; padding: 11px 22px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; /* Đợt 4 mục C: vùng chạm 44px */ cursor: pointer; flex-shrink: 0; background: #F5A623; color: #3a2a00; }
                 .zoa-btn:disabled { opacity: .6; }
             `}</style>
         </div>

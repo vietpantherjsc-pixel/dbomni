@@ -557,7 +557,7 @@ export default function Scheduling() {
                     {/* Audit UX hạng 9: duyệt hàng loạt đăng ký đang chờ */}
                     {editable && pendingRegs.length > 0 && (
                         <button onClick={() => approveAllRegs(tab === 'sched')} disabled={bulkApproving}
-                            className="px-4 py-2 rounded bg-green-600 text-white text-[13px] font-semibold disabled:opacity-50">
+                            className="px-4 py-2 rounded bg-green-700 text-white text-[13px] font-semibold disabled:opacity-50">
                             {bulkApproving ? 'Đang duyệt...' : (tab === 'sched' ? `✓ Duyệt & xếp ca tất cả (${pendingRegs.length})` : `✓ Duyệt tất cả (${pendingRegs.length})`)}
                         </button>
                     )}
@@ -568,7 +568,7 @@ export default function Scheduling() {
 
                 <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200 mb-4">
                     {[['sched', 'Xếp ca'], ['reg', 'Đăng ký']].map(([k, l]) => (
-                        <button key={k} onClick={() => setTab(k)} className={'px-4 py-2.5 text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (tab === k ? 'border-[#24305E] text-[#24305E] font-medium' : 'border-transparent text-gray-500')}>{l}</button>
+                        <button key={k} onClick={() => setTab(k)} className={'px-4 py-2.5 min-h-[40px] text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (tab === k ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]' : 'border-transparent text-gray-500')}>{l}</button>
                     ))}
                 </div>
 
@@ -631,8 +631,8 @@ export default function Scheduling() {
                                                                         <span>{r.employee?.full_name}</span>
                                                                         {editable && r.status === 'submitted' && (
                                                                             <span className="ml-1 whitespace-nowrap">
-                                                                                <button onClick={() => approveReg(r.id)} title="Duyệt" className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-green-100 text-green-700 text-[12px] font-bold mr-1">✓</button>
-                                                                                <button onClick={() => rejectReg(r.id)} title="Từ chối" className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-100 text-red-600 text-[12px] font-bold">✕</button>
+                                                                                <button onClick={() => approveReg(r.id)} title="Duyệt" className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-green-100 text-green-700 text-[12px] font-bold mr-1">✓</button>
+                                                                                <button onClick={() => rejectReg(r.id)} title="Từ chối" className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-red-100 text-red-600 text-[12px] font-bold">✕</button>
                                                                             </span>
                                                                         )}
                                                                     </div>
@@ -676,17 +676,17 @@ export default function Scheduling() {
                         <div className="rounded-xl p-4 mb-3 text-white" style={{ background: '#24305E' }}>
                             <div className="flex flex-wrap items-center gap-3">
                                 <div className="font-extrabold text-[17px] tracking-wide">LỊCH LÀM VIỆC TUẦN {weekLabel}</div>
-                                <button onClick={() => doExport(b)} className="ml-auto px-3 py-1.5 rounded bg-[#F5A623] text-[#24305E] text-[12px] font-semibold">⬇ Xuất ảnh PNG</button>
+                                <button onClick={() => doExport(b)} className="ml-auto px-3 py-1.5 rounded bg-[#F5A623] text-[#24305E] text-[12px] font-semibold min-h-[36px]">⬇ Xuất ảnh PNG</button>
                                 {editable && (() => {
                                     // Gói 42: nút Lưu theo chi nhánh — lưu tất cả ô đang nháp (bấm được nhiều lần)
                                     const bcnt = Object.keys(drafts).filter((k) => k.startsWith(bid + '|')).length;
                                     const dis = bcnt === 0 || savingBranch === bid;
                                     return (<>
                                         <button onClick={() => openBranchConfirm(bid)} disabled={dis}
-                                            className={'px-3 py-1.5 rounded text-[12px] font-semibold ' + (dis ? 'bg-gray-500 text-gray-200' : 'bg-green-600 text-white')}>
+                                            className={'px-3 py-1.5 rounded text-[12px] font-semibold ' + (dis ? 'bg-gray-500 text-gray-200' : 'bg-green-700 text-white')}>
                                             {savingBranch === bid ? 'Đang lưu...' : '💾 Lưu' + (bcnt ? ' (' + bcnt + ')' : '')}
                                         </button>
-                                        {bcnt > 0 && <button onClick={() => discardDrafts(bid)} className="text-[12px] text-red-300 underline">Bỏ nháp</button>}
+                                        {bcnt > 0 && <button onClick={() => discardDrafts(bid)} className="m-act text-red-300 underline">Bỏ nháp</button>}
                                     </>);
                                 })()}
                             </div>
@@ -744,7 +744,7 @@ export default function Scheduling() {
                                                                     {sc.is_custom && <div className="text-[11px] font-medium text-[#b45309]">✎ {hhmm(sc.start_time)}–{hhmm(sc.end_time)}</div>}
                                                                 </div>
                                                             ))}
-                                                            {draft && <div><span className="inline-block mt-1 text-[10px] font-bold text-[#b45309] bg-[#fef3c7] border border-[#fcd34d] rounded-full px-2 py-0.5">● chưa lưu</span></div>}
+                                                            {draft && <div><span className="inline-block mt-1 text-[10px] font-bold text-[#b45309] bg-[#fef3c7] border border-[#fcd34d] rounded-[2px] px-2 py-0.5">● chưa lưu</span></div>}
                                                             {pend.length > 0 && (
                                                                 <div className="mt-1.5 border-[1.5px] border-dashed border-[#F5A623] rounded-lg px-1.5 py-1 bg-[#fffaf0]" onClick={(e) => e.stopPropagation()}>
                                                                     <div className="text-[10px] font-bold text-[#b45309] mb-0.5">📝 Chờ duyệt ({pend.length})</div>
@@ -752,15 +752,15 @@ export default function Scheduling() {
                                                                         <div key={r.id} className="flex items-center gap-1 py-0.5">
                                                                             <span className="flex-1 text-[12px] font-semibold text-[#92400e] truncate">{r.employee?.full_name}</span>
                                                                             {editable && (<span className="whitespace-nowrap">
-                                                                                <button onClick={() => approveRegSched(r)} title="Duyệt & tự xếp vào ca" className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-green-100 text-green-700 text-[12px] font-bold mr-1">✓</button>
-                                                                                <button onClick={() => rejectReg(r.id)} title="Từ chối" className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-100 text-red-600 text-[12px] font-bold">✕</button>
+                                                                                <button onClick={() => approveRegSched(r)} title="Duyệt & tự xếp vào ca" className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-green-100 text-green-700 text-[12px] font-bold mr-1">✓</button>
+                                                                                <button onClick={() => rejectReg(r.id)} title="Từ chối" className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-red-100 text-red-600 text-[12px] font-bold">✕</button>
                                                                             </span>)}
                                                                         </div>
                                                                     ))}
                                                                 </div>
                                                             )}
                                                             <span
-                                                                className={'inline-block mt-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full cursor-pointer ' + (over ? 'bg-red-100 text-red-700' : full ? 'bg-[#fff3e0] text-[#b45309]' : 'bg-[#eef0f8] text-[#24305E]')}
+                                                                className={'inline-block mt-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] cursor-pointer ' + (over ? 'bg-red-100 text-red-700' : full ? 'bg-[#fff3e0] text-[#b45309]' : 'bg-[#eef0f8] text-[#24305E]')}
                                                                 onClick={(e) => { e.stopPropagation(); if (editable) openCap(sid, d); }}
                                                                 title={editable ? 'Bấm để sửa sức chứa ô này' : ''}>
                                                                 {shown.length}/{cap == null ? '∞' : cap}

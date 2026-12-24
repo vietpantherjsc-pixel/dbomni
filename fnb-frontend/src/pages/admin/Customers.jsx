@@ -9,6 +9,7 @@ import { API } from '../../utils/api';
 import { confirmInApp } from '../../utils/confirmInApp'; // Spec mật khẩu khách §5.3/§7.4
 import { useAuth } from '../../contexts/AuthContext'; // Form sửa thông tin khách (2026-11-07): cổng quyền customers.list.edit như các trang Admin khác
 import TierIcon from '../../components/TierIcon'; // Bộ icon hạng V2 (2026-11-14)
+import { downloadCustomerExport } from './PrivacyAdmin'; // Đợt 3 NĐ13: xuất bản sao từ chi tiết khách
 
 
 // =====================================================================
@@ -21,8 +22,10 @@ export default function Customers() {
     const [page, setPage] = useState(1);
     const [lastPage, setLastPage] = useState(1);
     const [search, setSearch] = useState('');
+    // Spec CP-11 (2026-11-25, mục 2.6): bộ lọc Nguồn chuyển kênh (acq_source)
+    const [acqFilter, setAcqFilter] = useState('');
     const [showAdd, setShowAdd] = useState(false);
-    const [form, setForm] = useState({ name: '', phone: '', birthday: '', note: '' });
+    const [form, setForm] = useState({ name: '', phone: '', birthday: '', note: '', verbal_consent: false }); // Đợt 3 NĐ13 Đ-2: cam kết đồng ý miệng
     const [detail, setDetail] = useState(null);
     const [adjust, setAdjust] = useState({ change: '', note: '', manual_source: '' });
     // Spec mật khẩu khách §7.3/§5.3: email sửa trong modal + đếm ngược cửa sổ quầy.
@@ -42,9 +45,9 @@ export default function Customers() {
         return () => clearInterval(t);
     }, []);
 
-    const fetchList = async (p = 1, s = search) => {
+    const fetchList = async (p = 1, s = search, acq = acqFilter) => {
         try {
-            const res = await axios.get(`${API}/customers`, { params: { page: p, search: s, per_page: 20 } });
+            const res = await axios.get(`${API}/customers`, { params: { page: p, search: s, per_page: 20, acq_source: acq || undefined } });
             if (res.data?.success) {
                 setList(res.data.data.data || []); setLoadErr(false);
                 setPage(res.data.data.current_page || 1);
@@ -69,11 +72,12 @@ export default function Customers() {
 
     const handleAdd = async () => {
         if (!form.name.trim() || !form.phone.trim()) return alert('Nhập tên và SĐT');
+        if (!form.verbal_consent) return alert('Khách cần đồng ý miệng cho Daybreak lưu tên/SĐT để tích điểm — hỏi khách rồi tích ô cam kết trước khi tạo hồ sơ.');
         try {
             const res = await axios.post(`${API}/customers`, form);
             if (res.data?.success) {
                 setShowAdd(false);
-                setForm({ name: '', phone: '', birthday: '', note: '' });
+                setForm({ name: '', phone: '', birthday: '', note: '', verbal_consent: false });
                 fetchList(1, '');
                 alert(`Đã thêm khách hàng. Mã TV: ${res.data.data.member_code}`);
             }
@@ -181,6 +185,17 @@ export default function Customers() {
         } catch (err) { alert(err.response?.data?.message || 'Cấp lại mã thất bại'); }
     };
 
+    // Đợt 4 mục A: mở khóa tay khóa mật khẩu lũy tiến của khách
+    const handleUnlockCreds = async () => {
+        const ok = await confirmInApp(`Mở khóa đăng nhập cho khách ${detail.name} (SĐT ${detail.phone})? Khách sẽ đăng nhập bằng mật khẩu lại được ngay.`);
+        if (!ok) return;
+        try {
+            await axios.post(`${API}/customers/${detail.id}/unlock-credentials`);
+            openDetail(detail.id);
+            alert('Đã mở khóa đăng nhập cho khách.');
+        } catch (err) { alert(err.response?.data?.message || 'Mở khóa thất bại'); }
+    };
+
     const handleAdjust = async () => {
         const change = parseInt(adjust.change, 10);
         if (!change) return alert('Nhập số điểm (âm để trừ)');
@@ -210,8 +225,8 @@ export default function Customers() {
     return (
         <AdminLayout>
             <div className="p-5">
-                <div className="flex items-center justify-between mb-4">
-                    <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                         <h1 className="text-xl font-semibold text-gray-800">Khách hàng</h1>
                         <p className="text-[13px] text-[#6b7280] mt-0.5">SĐT là mã định danh. Mã TV dùng cho QR quét tích điểm.</p>
                     </div>
@@ -227,6 +242,11 @@ export default function Customers() {
                         wrapperStyle={{ flex: 1, minWidth: 0 }}
                         className="w-full min-w-0 px-3 py-2 text-[13px] border border-gray-300 rounded focus:outline-none focus:border-[#24305E]" />
                     <button className="px-4 py-2 bg-gray-100 text-[13px] rounded hover:bg-gray-200 shrink-0">Tìm</button>
+                    <select value={acqFilter} onChange={(e) => { setAcqFilter(e.target.value); fetchList(1, search, e.target.value); }}
+                        className="px-3 py-2 text-[13px] border border-gray-300 rounded focus:outline-none focus:border-[#24305E] shrink-0" title="Lọc theo nguồn chuyển kênh">
+                        <option value="">Nguồn: Tất cả</option>
+                        <option value="SRCBAOBI">Từ sàn — QR bao bì (SRCBAOBI)</option>
+                    </select>
                 </form>
 
                 <div className="bg-white rounded shadow-sm overflow-x-auto">
@@ -238,6 +258,7 @@ export default function Customers() {
                                 <th className="px-3 py-3 font-medium">SĐT</th>
                                 <th className="px-3 py-3 font-medium">Email</th>
                                 <th className="px-3 py-3 font-medium">Hạng</th>
+                                <th className="px-3 py-3 font-medium">Nguồn</th>
                                 <th className="px-3 py-3 font-medium text-right">Điểm</th>
                                 <th className="px-3 py-3 font-medium text-right">Tổng đã mua</th>
                                 <th className="px-4 py-3"></th>
@@ -247,27 +268,28 @@ export default function Customers() {
                             {list.map((c) => (
                                 <tr key={c.id} className="border-b border-gray-50 hover:bg-blue-50/40">
                                     <td className="px-4 py-3 font-mono text-xs">{c.member_code}</td>
-                                    <td className="px-3 py-3 font-medium">{c.name}{c.oa_followed_at ? (<span className="ml-2 px-2 py-0.5 rounded-full text-[11px] bg-sky-50 text-sky-700 border border-sky-200" title={`Đã quan tâm OA Daybreak từ ${new Date(c.oa_followed_at).toLocaleDateString('vi-VN')}`}>OA ✓</span>) : null}</td>
+                                    <td className="px-3 py-3 font-medium">{c.name}{c.oa_followed_at ? (<span className="ml-2 px-2 py-0.5 rounded-[2px] text-[11px] bg-sky-50 text-sky-700 border border-sky-200" title={`Đã quan tâm OA Daybreak từ ${new Date(c.oa_followed_at).toLocaleDateString('vi-VN')}`}>OA ✓</span>) : null}</td>
                                     <td className="px-3 py-3">{c.phone}</td>
                                     <td className="px-3 py-3">{c.email || '—'}</td>
-                                    <td className="px-3 py-3"><span className="px-2 py-0.5 rounded-full text-[11px] bg-violet-50 text-violet-700 border border-violet-200 inline-flex items-center gap-1">{c.tier?.name ? <TierIcon tier={c.tier.code || c.tier.name} size={13} /> : null}{c.tier?.name || '—'}</span></td>
+                                    <td className="px-3 py-3"><span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-violet-50 text-violet-700 border border-violet-200 inline-flex items-center gap-1">{c.tier?.name ? <TierIcon tier={c.tier.code || c.tier.name} size={13} /> : null}{c.tier?.name || '—'}</span></td>
+                                    <td className="px-3 py-3">{c.acq_source ? (<span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200">{c.acq_source}</span>) : '—'}</td>
                                     <td className="px-3 py-3 text-right font-bold text-amber-600">{Number(c.points).toLocaleString('vi-VN')}</td>
                                     <td className="px-3 py-3 text-right">{Number(c.total_spent).toLocaleString('vi-VN')}đ</td>
                                     <td className="px-4 py-3 text-right">
-                                        <button onClick={() => openDetail(c.id)} className="text-[#24305E] hover:underline">Chi tiết</button>
+                                        <button onClick={() => openDetail(c.id)} className="m-act text-[#24305E] hover:underline">Chi tiết</button>
                                     </td>
                                 </tr>
                             ))}
-                            {list.length === 0 && <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-400">{loadErr ? (<span style={{ color: 'var(--m-danger)' }}>⚠ Không tải được danh sách khách hàng.<button onClick={() => fetchList(page)} className="m-btn m-btn-ghost m-btn-sm" style={{ marginLeft: 8 }}>Thử lại</button></span>) : 'Chưa có khách hàng nào.'}</td></tr>}
+                            {list.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-gray-400">{loadErr ? (<span style={{ color: 'var(--m-danger)' }}>⚠ Không tải được danh sách khách hàng.<button onClick={() => fetchList(page)} className="m-btn m-btn-ghost m-btn-sm" style={{ marginLeft: 8 }}>Thử lại</button></span>) : 'Chưa có khách hàng nào.'}</td></tr>}
                         </tbody>
                     </table>
                 </div>
 
                 {lastPage > 1 && (
                     <div className="flex justify-center gap-2 mt-4">
-                        <button disabled={page <= 1} onClick={() => fetchList(page - 1, search)} className="px-3 py-1.5 border rounded text-[13px] disabled:opacity-40">‹ Trước</button>
+                        <button disabled={page <= 1} onClick={() => fetchList(page - 1, search)} className="px-3 py-1.5 border rounded text-[13px] disabled:opacity-40 min-h-[36px]">‹ Trước</button>
                         <span className="text-[13px] text-gray-500 py-1.5">{page} / {lastPage}</span>
-                        <button disabled={page >= lastPage} onClick={() => fetchList(page + 1, search)} className="px-3 py-1.5 border rounded text-[13px] disabled:opacity-40">Sau ›</button>
+                        <button disabled={page >= lastPage} onClick={() => fetchList(page + 1, search)} className="px-3 py-1.5 border rounded text-[13px] disabled:opacity-40 min-h-[36px]">Sau ›</button>
                     </div>
                 )}
 
@@ -285,6 +307,13 @@ export default function Customers() {
                                     <DateInput value={form.birthday} onChange={(v) => setForm({ ...form, birthday: v })} className="w-full mt-1 px-3 py-2 text-[13px] border rounded focus:outline-none focus:border-[#24305E]" /></div>
                                 <div><label className="text-xs text-gray-500">Ghi chú</label>
                                     <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className="w-full mt-1 px-3 py-2 text-[13px] border rounded focus:outline-none focus:border-[#24305E]" /></div>
+                                {/* Đợt 3 NĐ13 Đ-2: ô cam kết đồng ý miệng bắt buộc —
+                                    chỉ tích khi đã hỏi khách; tiếp thị luôn tắt
+                                    với khách tạo tay, khách tự bật trong app. */}
+                                <label className="flex items-start gap-2 min-h-[44px] py-1 cursor-pointer text-[13px] text-gray-700">
+                                    <input type="checkbox" checked={form.verbal_consent} onChange={(e) => setForm({ ...form, verbal_consent: e.target.checked })} className="mt-0.5 w-[18px] h-[18px] shrink-0" />
+                                    <span>Khách đã đồng ý miệng cho Daybreak lưu tên/SĐT để tích điểm và chăm sóc <span className="text-gray-400">(bắt buộc — chưa hỏi khách thì không tạo hồ sơ)</span></span>
+                                </label>
                             </div>
                             <div className="flex gap-2 mt-5">
                                 <button onClick={handleAdd} className="px-4 py-2 bg-[#24305E] text-white text-[13px] font-medium rounded hover:bg-[#1B2547]">Lưu</button>
@@ -304,8 +333,11 @@ export default function Customers() {
                                     <div className="text-[13px] text-gray-500">{detail.phone} · Mã TV: <span className="font-mono">{detail.member_code}</span></div>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
+                                    {can('customers.privacy.view') && (
+                                        <button onClick={() => downloadCustomerExport(detail.id, detail.member_code).catch(() => alert('Không xuất được bản sao dữ liệu. Vui lòng thử lại.'))} className="px-3 py-1.5 bg-gray-100 text-[13px] rounded-[2px] hover:bg-gray-200 whitespace-nowrap min-h-[36px]">Xuất bản sao dữ liệu</button>
+                                    )}
                                     {canManage && !showEdit && (
-                                        <button onClick={openEdit} className="px-3 py-1.5 bg-gray-100 text-[13px] rounded hover:bg-gray-200 whitespace-nowrap">Sửa thông tin</button>
+                                        <button onClick={openEdit} className="px-3 py-1.5 bg-gray-100 text-[13px] rounded hover:bg-gray-200 whitespace-nowrap min-h-[36px]">Sửa thông tin</button>
                                     )}
                                     <button onClick={() => setDetail(null)} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
                                 </div>
@@ -378,6 +410,14 @@ export default function Customers() {
                                     <button onClick={handleRegenerate} className="px-4 py-2 bg-gray-100 text-[13px] rounded hover:bg-gray-200 shrink-0 whitespace-nowrap">Cấp lại mã thành viên</button>
                                 </div>
                                 <p className="text-xs text-gray-400 mt-1">Cấp lại mã: mã cũ ngừng hoạt động ngay, chỉ cấp khi khách cần in thẻ mới.</p>
+                                {detail.credential_locks?.password?.locked && (
+                                    <div className="flex gap-2 mt-3 flex-wrap items-center">
+                                        <span className="text-[13px] text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                                            Đang khóa đăng nhập mật khẩu — còn {detail.credential_locks.password.remaining_minutes} phút (bậc {detail.credential_locks.password.level})
+                                        </span>
+                                        <button onClick={handleUnlockCreds} className="px-4 py-2 bg-emerald-700 text-white text-[13px] rounded hover:bg-emerald-800 shrink-0 whitespace-nowrap min-h-[36px]">Mở khóa đăng nhập</button>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="border-t pt-4 mb-4">
@@ -441,7 +481,7 @@ export default function Customers() {
                                     <div key={cp.id} className="flex justify-between items-center text-[13px] border-b border-gray-50 py-1.5">
                                         <span className="text-gray-600"><span className="font-mono font-medium">{cp.code}</span> <span className="text-gray-400 text-xs">· {cp.promotion?.name || ''} · {cp.status}{cp.issue_trigger === 'points_exchange' ? ' · đổi điểm' : ''}</span></span>
                                         {(cp.status === 'active' || cp.status === 'expired') && (
-                                            <button onClick={() => handleRevokeCoupon(cp)} className="text-red-500 hover:underline text-xs">Thu hồi{cp.issue_trigger === 'points_exchange' ? ' + hoàn điểm' : ''}</button>
+                                            <button onClick={() => handleRevokeCoupon(cp)} className="m-act text-red-500 hover:underline">Thu hồi{cp.issue_trigger === 'points_exchange' ? ' + hoàn điểm' : ''}</button>
                                         )}
                                     </div>
                                 ))}

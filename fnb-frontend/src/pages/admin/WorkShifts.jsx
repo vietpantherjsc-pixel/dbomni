@@ -161,15 +161,15 @@ export default function WorkShifts() {
                                     <td className="px-3 py-3">{s.branch_id ? branchName(s.branch_id) : <span className="text-gray-400">Chung (tất cả CN)</span>}</td>
                                     <td className="px-3 py-3 text-center">
                                         <button disabled={!editable} onClick={() => toggleActive(s)} title={editable ? 'Bấm để bật/tắt' : ''}
-                                            className={'text-[11px] px-2.5 py-1 rounded-full font-medium ' + (s.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500')}>
+                                            className={'text-[11px] px-2.5 py-1 rounded-[2px] font-medium ' + (s.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500')}>
                                             {s.is_active ? 'Đang hoạt động' : 'Đã tắt'}
                                         </button>
                                     </td>
                                     {editable && <td className="px-4 py-3 text-right whitespace-nowrap">
                                         <button onClick={() => moveShift(i, -1)} disabled={i === 0} style={{ minWidth: 36, minHeight: 36, opacity: i === 0 ? 0.3 : 1 }} title="Lên">↑</button>
                                         <button onClick={() => moveShift(i, 1)} disabled={i === list.length - 1} style={{ minWidth: 36, minHeight: 36, opacity: i === list.length - 1 ? 0.3 : 1, marginRight: 8 }} title="Xuống">↓</button>
-                                        <button onClick={() => openEdit(s)} className="text-[#24305E] mr-3">Sửa</button>
-                                        <button onClick={() => remove(s.id)} className="text-red-500">Xóa</button>
+                                        <button onClick={() => openEdit(s)} className="m-act text-[#24305E] mr-1">Sửa</button>
+                                        <button onClick={() => remove(s.id)} className="m-act text-red-500">Xóa</button>
                                     </td>}
                                 </tr>
                             ))}
@@ -180,7 +180,7 @@ export default function WorkShifts() {
                 </div>
 
                 {toast && (
-                    <div style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', background: 'rgba(26,29,38,.94)', color: '#fff', fontSize: 13.5, fontWeight: 600, padding: '11px 18px', borderRadius: 16, zIndex: 70, maxWidth: '92vw', textAlign: 'center' }}>{toast}</div>
+                    <div style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', background: 'rgba(26,29,38,.94)', color: '#fff', fontSize: 13.5, fontWeight: 600, padding: '11px 18px', borderRadius: 2, zIndex: 70, maxWidth: '92vw', textAlign: 'center' }}>{toast}</div>
                 )}
 
                 {showForm && (

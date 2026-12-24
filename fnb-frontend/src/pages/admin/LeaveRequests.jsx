@@ -130,13 +130,13 @@ function GeneralTab({ can, TYPE_LABEL, status, setStatus }) { // Sổ #37: TYPE_
         <>
             <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200 mb-4">
                 {ST_TABS.map(([k, l]) => (
-                    <button key={k} onClick={() => setStatus(k)} className={'px-4 py-2.5 text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (status === k ? 'border-[#24305E] text-[#24305E] font-medium' : 'border-transparent text-gray-500')}>{l}</button>
+                    <button key={k} onClick={() => setStatus(k)} className={'px-4 py-2.5 min-h-[40px] text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (status === k ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]' : 'border-transparent text-gray-500')}>{l}</button>
                 ))}
             </div>
             {editable && pendingIds.length > 0 && (
                 <div className="flex items-center gap-3 mb-3">
                     <button onClick={approveSelected} disabled={!selIds.length || bulkBusy}
-                        className="px-4 py-2 rounded bg-green-600 text-white text-[13px] font-semibold disabled:opacity-40">
+                        className="px-4 py-2 rounded bg-green-700 text-white text-[13px] font-semibold disabled:opacity-40">
                         {bulkBusy ? 'Đang duyệt...' : `✓ Duyệt đã chọn (${selIds.length})`}
                     </button>
                     <span className="text-[12px] text-gray-500">Đang chờ: {pendingIds.length} yêu cầu — tick chọn ở đầu mỗi dòng.</span>
@@ -171,12 +171,12 @@ function GeneralTab({ can, TYPE_LABEL, status, setStatus }) { // Sổ #37: TYPE_
                                 <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.date_from)} → {fmtDate(r.date_to)}</td>
                                 <td className="px-3 py-3 text-gray-600 max-w-[280px]">{r.reason || '—'}{r.status === 'rejected' && r.reject_reason && (<div className="text-red-700 text-[12px] font-medium mt-0.5">Từ chối: {r.reject_reason}</div>)}</td>
                                 <td className="px-3 py-3 text-center">
-                                    <span className={'text-[11px] px-2.5 py-1 rounded-full font-medium ' + (ST_CLS[r.status] || 'bg-gray-100 text-gray-500')}>{ST_LABEL[r.status] || r.status}</span>
+                                    <span className={'text-[11px] px-2.5 py-1 rounded-[2px] font-medium ' + (ST_CLS[r.status] || 'bg-gray-100 text-gray-500')}>{ST_LABEL[r.status] || r.status}</span>
                                 </td>
                                 {editable && <td className="px-4 py-3 text-right whitespace-nowrap">
                                     {r.status === 'pending' ? (<>
-                                        <button onClick={() => decide(r.id, true)} className="px-3 py-1.5 rounded bg-green-600 text-white text-[12px] font-medium mr-2">Duyệt</button>
-                                        <button onClick={() => decide(r.id, false)} className="px-3 py-1.5 rounded bg-red-500 text-white text-[12px] font-medium">Từ chối</button>
+                                        <button onClick={() => decide(r.id, true)} className="px-3 py-1.5 rounded bg-green-700 text-white text-[12px] font-medium mr-2 min-h-[36px]">Duyệt</button>
+                                        <button onClick={() => decide(r.id, false)} className="px-3 py-1.5 rounded bg-red-600 text-white text-[12px] font-medium min-h-[36px]">Từ chối</button>
                                     </>) : <span className="text-gray-300 text-[12px]">—</span>}
                                 </td>}
                             </tr>
@@ -274,7 +274,7 @@ function ShiftTab({ can, status, setStatus }) {
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
                     {ST_TABS.map(([k, l]) => (
-                        <button key={k} onClick={() => setStatus(k)} className={'px-4 py-2.5 text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (status === k ? 'border-[#24305E] text-[#24305E] font-medium' : 'border-transparent text-gray-500')}>{l}</button>
+                        <button key={k} onClick={() => setStatus(k)} className={'px-4 py-2.5 min-h-[40px] text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (status === k ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]' : 'border-transparent text-gray-500')}>{l}</button>
                     ))}
                 </div>
                 {editable && <button onClick={() => setShowCreate(!showCreate)} className="m-btn m-btn-primary">+ Tạo yêu cầu (quản lý)</button>}
@@ -284,7 +284,7 @@ function ShiftTab({ can, status, setStatus }) {
             {editable && pendingIds.length > 0 && (
                 <div className="flex items-center gap-3 mb-3">
                     <button onClick={approveSelected} disabled={!selIds.length || bulkBusy}
-                        className="px-4 py-2 rounded bg-green-600 text-white text-[13px] font-semibold disabled:opacity-40">
+                        className="px-4 py-2 rounded bg-green-700 text-white text-[13px] font-semibold disabled:opacity-40">
                         {bulkBusy ? 'Đang duyệt...' : `✓ Duyệt & gỡ ca đã chọn (${selIds.length})`}
                     </button>
                     <span className="text-[12px] text-gray-500">Đang chờ: {pendingIds.length} yêu cầu — tick chọn ở đầu mỗi dòng.</span>
@@ -344,14 +344,14 @@ function ShiftTab({ can, status, setStatus }) {
                                 <td className="px-4 py-3 font-medium">{r.employee?.full_name || '—'}</td>
                                 <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.date)} — {r.work_shift?.name} <span className="text-gray-400 text-[11px]">({(r.work_shift?.start_time || '').slice(0, 5)}–{(r.work_shift?.end_time || '').slice(0, 5)})</span></td>
                                 <td className="px-3 py-3 text-gray-600 max-w-[260px]">{r.reason || '—'}{r.status === 'rejected' && r.reject_reason && (<div className="text-red-700 text-[12px] font-medium mt-0.5">Từ chối: {r.reject_reason}</div>)}</td>
-                                <td className="px-3 py-3 text-center text-[11px]">{r.is_manager_created ? <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-medium">Quản lý tạo</span> : <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">NV tự tạo</span>}</td>
+                                <td className="px-3 py-3 text-center text-[11px]">{r.is_manager_created ? <span className="px-2 py-0.5 rounded-[2px] bg-purple-100 text-purple-700 font-medium">Quản lý tạo</span> : <span className="px-2 py-0.5 rounded-[2px] bg-blue-100 text-blue-700 font-medium">NV tự tạo</span>}</td>
                                 <td className="px-3 py-3 text-center">
-                                    <span className={'text-[11px] px-2.5 py-1 rounded-full font-medium ' + (ST_CLS[r.status] || 'bg-gray-100 text-gray-500')}>{ST_LABEL[r.status] || r.status}</span>
+                                    <span className={'text-[11px] px-2.5 py-1 rounded-[2px] font-medium ' + (ST_CLS[r.status] || 'bg-gray-100 text-gray-500')}>{ST_LABEL[r.status] || r.status}</span>
                                 </td>
                                 {editable && <td className="px-4 py-3 text-right whitespace-nowrap">
                                     {r.status === 'pending' ? (<>
-                                        <button onClick={() => decide(r.id, true)} className="px-3 py-1.5 rounded bg-green-600 text-white text-[12px] font-medium mr-2">Duyệt & gỡ ca</button>
-                                        <button onClick={() => decide(r.id, false)} className="px-3 py-1.5 rounded bg-red-500 text-white text-[12px] font-medium">Từ chối</button>
+                                        <button onClick={() => decide(r.id, true)} className="px-3 py-1.5 rounded bg-green-700 text-white text-[12px] font-medium mr-2 min-h-[36px]">Duyệt & gỡ ca</button>
+                                        <button onClick={() => decide(r.id, false)} className="px-3 py-1.5 rounded bg-red-600 text-white text-[12px] font-medium min-h-[36px]">Từ chối</button>
                                     </>) : <span className="text-gray-300 text-[12px]">—</span>}
                                 </td>}
                             </tr>
@@ -413,7 +413,7 @@ function SwapTab({ can }) {
             {editable && list.length > 0 && (
                 <div className="flex items-center gap-3 mb-3">
                     <button onClick={approveSelected} disabled={!selIds.length || bulkBusy}
-                        className="px-4 py-2 rounded bg-green-600 text-white text-[13px] font-semibold disabled:opacity-40">
+                        className="px-4 py-2 rounded bg-green-700 text-white text-[13px] font-semibold disabled:opacity-40">
                         {bulkBusy ? 'Đang duyệt...' : `✓ Duyệt & hoán đổi đã chọn (${selIds.length})`}
                     </button>
                     <span className="text-[12px] text-gray-500">Tick chọn ở đầu mỗi dòng để duyệt nhiều yêu cầu cùng lúc.</span>
@@ -451,8 +451,8 @@ function SwapTab({ can }) {
                                     trước đây cắt chuỗi thô nên hiện giờ UTC dạng ISO. */}
                                 <td className="px-4 py-3 text-green-600">{r.target_confirmed_at ? '✓ ' + fmtDateTime(r.target_confirmed_at) : ''}</td>
                                 {editable && <td className="px-4 py-3 text-right whitespace-nowrap">
-                                    <button onClick={() => decide(r.id, true)} className="px-3 py-1.5 rounded bg-green-600 text-white text-[12px] font-medium mr-2">Duyệt & hoán đổi</button>
-                                    <button onClick={() => decide(r.id, false)} className="px-3 py-1.5 rounded bg-red-500 text-white text-[12px] font-medium">Từ chối</button>
+                                    <button onClick={() => decide(r.id, true)} className="px-3 py-1.5 rounded bg-green-700 text-white text-[12px] font-medium mr-2 min-h-[36px]">Duyệt & hoán đổi</button>
+                                    <button onClick={() => decide(r.id, false)} className="px-3 py-1.5 rounded bg-red-600 text-white text-[12px] font-medium min-h-[36px]">Từ chối</button>
                                 </td>}
                             </tr>
                         ))}

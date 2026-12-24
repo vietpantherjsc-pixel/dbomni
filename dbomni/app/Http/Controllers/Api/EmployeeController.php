@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Support\ApprovalActor;
+use App\Support\CredentialLock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -51,6 +52,12 @@ class EmployeeController extends Controller
         // Gói #102: gắn cờ trạng thái mật khẩu (hash vẫn ẩn theo $hidden của model)
         $page->getCollection()->transform(function ($emp) {
             $emp->setAttribute('has_password', !empty($emp->password));
+            // Đợt 4 mục A: hiện trạng khóa lũy tiến PIN/mật khẩu để Admin
+            // thấy + mở tay ngay trong danh sách (cột khóa gốc đã ẩn).
+            $emp->setAttribute('credential_locks', [
+                'pin' => CredentialLock::status($emp, 'pin'),
+                'password' => CredentialLock::status($emp, 'pw'),
+            ]);
             return $emp;
         });
         return response()->json(['success' => true, 'data' => $page]);
@@ -61,6 +68,10 @@ class EmployeeController extends Controller
         $emp = Employee::with(['role:id,name', 'branch:id,name', 'branches:id,name'])->findOrFail($id);
         if ($deny = $this->assertTargetVisible($request, $emp)) return $deny;
         $emp->setAttribute('has_password', !empty($emp->password)); // Gói #102
+        $emp->setAttribute('credential_locks', [
+            'pin' => CredentialLock::status($emp, 'pin'),
+            'password' => CredentialLock::status($emp, 'pw'),
+        ]);
         return response()->json(['success' => true, 'data' => $emp]);
     }
 
@@ -235,7 +246,7 @@ class EmployeeController extends Controller
         $q = Employee::select('id', 'pin_code');
         if ($ignoreId) $q->where('id', '!=', $ignoreId);
         foreach ($q->get() as $e) {
-            if ($e->pin_code && Hash::check($pin, $e->pin_code)) return true;
+            if ($e->pin_code && \App\Support\PinHash::check($pin, (string) $e->pin_code)) return true;
         }
         return false;
     }
@@ -320,6 +331,7 @@ class EmployeeController extends Controller
         if ($deny = $this->guardResetTarget($request, $emp)) return $deny;
         $pin = $this->generateUniquePin($id);
         $emp->update(['pin_code' => $pin]); // cast 'hashed' tự hash
+        CredentialLock::unlock($emp, 'pin'); // Đợt 4 mục A: cấp PIN mới -> mở khóa PIN
         $emp->tokens()->delete(); // Audit 2026-10-23 BM-10: thu hồi token khi cấp lại PIN
         return response()->json(['success' => true, 'data' => ['pin_code_plain' => $pin]]);
     }
@@ -343,10 +355,41 @@ class EmployeeController extends Controller
             'password_reset_by_employee_id' => $resetByEmployeeId,
         ]);
         $emp->tokens()->delete(); // Audit 2026-10-23 BM-10: thu hồi token khi cấp lại mật khẩu
+        CredentialLock::unlock($emp, 'pw'); // Đợt 4 mục A: cấp mật khẩu mới -> mở khóa mật khẩu
         return response()->json([
             'success' => true,
             'message' => 'Đã cấp mật khẩu tạm mới. Nhân viên sẽ phải đổi mật khẩu ở lần đăng nhập tiếp theo.',
             'data' => ['password_plain' => $plainPassword], // plaintext 1 lần duy nhất để quản lý trao tay
+        ]);
+    }
+
+    // Đợt 4 mục A: Admin mở khóa tay khóa lũy tiến của NV (PIN/mật khẩu/
+    // cả hai) — xóa cả bộ đếm lẫn bậc leo thang, ghi vết người mở vào log.
+    // Gác lá staff.employees.edit ở route + phạm vi chi nhánh như các
+    // đường ghi nhân sự khác.
+    public function unlockCredentials(Request $request, int $id): JsonResponse
+    {
+        $emp = Employee::findOrFail($id);
+        if ($deny = $this->assertTargetVisible($request, $emp)) return $deny;
+        $v = $request->validate([
+            'type' => 'nullable|in:pin,password,all',
+        ]);
+        [$actorUserId, $actorEmployeeId] = ApprovalActor::ids($request->user());
+        $actor = $actorUserId ? 'user:' . $actorUserId : 'employee:' . $actorEmployeeId;
+        $type = $v['type'] ?? 'all';
+        if ($type === 'pin' || $type === 'all') {
+            CredentialLock::unlock($emp, 'pin', $actor);
+        }
+        if ($type === 'password' || $type === 'all') {
+            CredentialLock::unlock($emp, 'pw', $actor);
+        }
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã mở khóa đăng nhập cho nhân viên.',
+            'data' => ['credential_locks' => [
+                'pin' => CredentialLock::status($emp, 'pin'),
+                'password' => CredentialLock::status($emp, 'pw'),
+            ]],
         ]);
     }
 }

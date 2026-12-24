@@ -137,7 +137,7 @@ export default function Menus() {
 
   return (
     <AdminLayout>
-      <div className="p-6 max-w-6xl mx-auto">
+      <div className="p-6 w-full">
         <h1 className="text-[22px] font-bold text-[var(--m-ink)]">Thực đơn</h1>
         <p className="text-sm mb-4" style={{ color: 'var(--m-ink-soft)' }}>
           Thực đơn hiển thị trên POS và App đặt hàng — kéo-thả để sắp xếp thứ tự.
@@ -201,7 +201,7 @@ export default function Menus() {
                   <button onClick={(e) => { e.stopPropagation(); moveMenu(i, 1); }} disabled={i === menus.length - 1} style={{ ...moveBtn, opacity: i === menus.length - 1 ? 0.3 : 1 }} title="Xuống">↓</button>
                   <button
                     onClick={(e) => { e.stopPropagation(); delMenu(m.id); }}
-                    className="text-xs hover:underline" style={{ color: 'var(--m-danger)' }}
+                    className="m-act hover:underline" style={{ color: 'var(--m-danger)' }}
                   >Xóa</button>
                 </div>
               ))}
@@ -243,7 +243,7 @@ export default function Menus() {
                       <span className="text-sm m-num" style={{ color: 'var(--m-ink-soft)' }}>{fmt(p.base_price)}</span>
                       <button onClick={() => moveProd(i, -1)} disabled={i === 0} style={{ ...moveBtn, opacity: i === 0 ? 0.3 : 1 }} title="Lên">↑</button>
                       <button onClick={() => moveProd(i, 1)} disabled={i === products.length - 1} style={{ ...moveBtn, opacity: i === products.length - 1 ? 0.3 : 1 }} title="Xuống">↓</button>
-                      <button onClick={() => delProduct(p.id)} className="text-xs hover:underline" style={{ color: 'var(--m-danger)' }}>Bớt</button>
+                      <button onClick={() => delProduct(p.id)} className="m-act hover:underline" style={{ color: 'var(--m-danger)' }}>Bớt</button>
                     </div>
                   ))}
                   {products.length === 0 && (

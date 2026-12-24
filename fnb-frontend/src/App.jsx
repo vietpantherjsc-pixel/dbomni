@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { BranchProvider } from './contexts/BranchContext';
 import Login from './pages/Login';
@@ -18,12 +18,14 @@ import Orders from './pages/admin/Orders';
 import Inventory from './pages/admin/Inventory';
 import PurchaseOrders from './pages/admin/PurchaseOrders'; // Spec Phiếu đặt hàng NCC (2026-11-08)
 import Customers from './pages/admin/Customers';
+import { PrivacyRequests, PrivacyRetention } from './pages/admin/PrivacyAdmin'; // Đợt 3 NĐ13
 import MemberTiers from './pages/admin/MemberTiers';
 import PointExchange from './pages/admin/PointExchange'; // Loyalty 2.0: Cửa hàng đổi điểm
 import Promotions from './pages/admin/Promotions';
 import Rd from './pages/admin/Rd'; // SPEC R&D (2026-10-21)
 import Tables from './pages/admin/Tables';
 import Transactions from './pages/admin/Transactions'; // Gói 27: thu chi
+import ShiftHistory from './pages/admin/ShiftHistory'; // Spec ca két POS hợp nhất (2026-12-08) mục 5: Lịch sử ca
 import TransactionCategories from './pages/admin/TransactionCategories'; // Gói 29: danh mục thu chi
 import Accounts from './pages/admin/Accounts'; // Spec cài đặt danh sách 2026-10-21: Quản lý quỹ (trang riêng Thu chi)
 import PrepaidExpenses from './pages/admin/PrepaidExpenses'; // Spec cài đặt danh sách 2026-10-21: Chi phí trả trước (trang riêng Thu chi)
@@ -31,6 +33,9 @@ import Partners from './pages/admin/Partners'; // Gói 29: đối tác công n�
 import Suppliers from './pages/admin/Suppliers'; // Gói 55 p11ab: nhà cung cấp (submenu kho)
 import PosScreen from './components/PosScreen';
 import KdsScreen from './KdsScreen';
+import UnifiedPos from './components/UnifiedPos'; // POS hợp nhất (2026-11-25)
+import AdminLayout from './components/layout/AdminLayout';
+import PosErrorBoundary from './components/PosErrorBoundary';
 import Settings from './pages/admin/Settings';
 import PriceLists from './pages/admin/PriceLists';
 import Reports from './pages/admin/Reports'; // Gói 15: Báo cáo Giám đốc
@@ -72,16 +77,47 @@ const KdsScreenRoute = () => {
     return <KdsScreen onBackToClient={() => navigate('/admin')} />;
 };
 
+// POS hợp nhất (2026-11-25): /pos + /pos-v2 vào giao diện hợp nhất;
+// /kds vào cùng giao diện mở sẵn Màn pha chế. PosScreen/KdsScreen cũ giữ
+// nguyên trong cây (route staging đã gỡ) để hoàn nguyên khi cần.
+const UnifiedPosRoute = ({ screen }) => (
+    <AdminLayout>
+        <PosErrorBoundary>
+            <UnifiedPos initialScreen={screen} />
+        </PosErrorBoundary>
+    </AdminLayout>
+);
+
 // =====================================================================
 // Component Bảo vệ Tuyến đường (Private Route)
 // =====================================================================
-const PrivateRoute = ({ children }) => {
-    const { token } = useAuth();
-    
+const PrivateRoute = ({ children, perm, permBySection }) => {
+    const { token, can } = useAuth();
+    const location = useLocation();
+
     if (!token) {
         return <Navigate to="/login" replace />;
     }
-    
+
+    // Đợt 1 khóa cổng quyền (2026-12-11): trang khai perm thì thiếu lá đọc
+    // tương ứng là không vào thẳng bằng URL được — đưa về Tổng quan (trang
+    // đó tự xử lý tiếp theo quyền dashboard.view / tầng Chủ Chi Nhánh).
+    // Chủ Sở Hữu can() luôn true nên không bị chặn. perm nhận string hoặc
+    // mảng (permAny của menu: có ít nhất 1 lá là qua). permBySection dùng
+    // cho /admin/inventory/:section — mỗi section một lá kho riêng, section
+    // lạ rơi về lá tồn kho (khớp Inventory.jsx: section lạ mở tab tồn kho).
+    let required = perm;
+    if (permBySection) {
+        const section = location.pathname.split('/').filter(Boolean).pop();
+        required = permBySection[section] || permBySection.default;
+    }
+    if (required) {
+        const leaves = Array.isArray(required) ? required : [required];
+        if (!leaves.some((leaf) => can(leaf))) {
+            return <Navigate to="/admin" replace />;
+        }
+    }
+
     return children;
 };
 
@@ -124,7 +160,7 @@ const App = () => {
                     <Route 
                         path="/admin/products" 
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.list.view">
                                 <Products />
                             </PrivateRoute>
                         } 
@@ -134,7 +170,7 @@ const App = () => {
                     <Route
                         path="/admin/products/visibility"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.list.view">
                                 <ProductVisibility />
                             </PrivateRoute>
                         }
@@ -143,7 +179,7 @@ const App = () => {
                     <Route 
                         path="/admin/categories" 
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.categories.view">
                                 <Categories />
                             </PrivateRoute>
                         } 
@@ -152,7 +188,7 @@ const App = () => {
                     <Route
                         path="/admin/option-groups"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.options.view">
                                 <OptionGroups />
                             </PrivateRoute>
                         }
@@ -161,7 +197,7 @@ const App = () => {
                     <Route
                         path="/admin/menus"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.menus.view">
                                 <Menus />
                             </PrivateRoute>
                         }
@@ -171,7 +207,7 @@ const App = () => {
                     <Route
                         path="/admin/menus/visibility"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.menus.view">
                                 <MenuVisibility />
                             </PrivateRoute>
                         }
@@ -180,7 +216,7 @@ const App = () => {
                     <Route
                         path="/admin/orders"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="orders.list.view">
                                 <Orders />
                             </PrivateRoute>
                         }
@@ -190,24 +226,26 @@ const App = () => {
                     <Route
                         path="/admin/tables"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="branches.tables.view">
                                 <Tables />
                             </PrivateRoute>
                         }
                     />
 
                     {/* Gói 5 (2026-10-05): CRM + Khuyến mại */}
-                    <Route path="/admin/customers" element={<PrivateRoute><Customers /></PrivateRoute>} />
-                    <Route path="/admin/member-tiers" element={<PrivateRoute><MemberTiers /></PrivateRoute>} />
-                    <Route path="/admin/point-exchange" element={<PrivateRoute><PointExchange /></PrivateRoute>} />
-                    <Route path="/admin/promotions" element={<PrivateRoute><Promotions /></PrivateRoute>} />
-                    <Route path="/admin/rd" element={<PrivateRoute><Rd /></PrivateRoute>} />
+                    <Route path="/admin/customers" element={<PrivateRoute perm="customers.list.view"><Customers /></PrivateRoute>} />
+                    <Route path="/admin/privacy-requests" element={<PrivateRoute perm="customers.privacy.view"><PrivacyRequests /></PrivateRoute>} />
+                    <Route path="/admin/privacy-retention" element={<PrivateRoute perm="customers.privacy.view"><PrivacyRetention /></PrivateRoute>} />
+                    <Route path="/admin/member-tiers" element={<PrivateRoute perm="customers.tiers.view"><MemberTiers /></PrivateRoute>} />
+                    <Route path="/admin/point-exchange" element={<PrivateRoute perm="customers.exchange.view"><PointExchange /></PrivateRoute>} />
+                    <Route path="/admin/promotions" element={<PrivateRoute perm="products.promotions.view"><Promotions /></PrivateRoute>} />
+                    <Route path="/admin/rd" element={<PrivateRoute perm="products.rd.view"><Rd /></PrivateRoute>} />
 
                     {/* Spec Phiếu đặt hàng NCC (2026-11-08): route tĩnh phải đứng trước :section */}
                     <Route
                         path="/admin/inventory/purchase-orders"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="inventory.purchase.view">
                                 <PurchaseOrders />
                             </PrivateRoute>
                         }
@@ -217,7 +255,7 @@ const App = () => {
                     <Route
                         path="/admin/inventory"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="inventory.stock.view">
                                 <Inventory />
                             </PrivateRoute>
                         }
@@ -225,7 +263,7 @@ const App = () => {
                     <Route
                         path="/admin/inventory/:section"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute permBySection={{ inbound: 'inventory.inbound.view', outbound: 'inventory.outbound.view', transfer: 'inventory.transfer.view', stocktake: 'inventory.stocktake.view', movements: 'inventory.stocktake.view', default: 'inventory.stock.view' }}>
                                 <Inventory />
                             </PrivateRoute>
                         }
@@ -235,7 +273,7 @@ const App = () => {
                     <Route
                         path="/admin/settings"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm={['settings.general.view', 'settings.online.view', 'settings.payments.view', 'settings.sapo.view', 'settings.secrets.view']}>
                                 <Settings />
                             </PrivateRoute>
                         }
@@ -244,7 +282,7 @@ const App = () => {
                     <Route
                         path="/admin/price-lists"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="products.prices.view">
                                 <PriceLists />
                             </PrivateRoute>
                         }
@@ -254,7 +292,7 @@ const App = () => {
                     <Route
                         path="/admin/reports"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm={['reports.overview.view', 'reports.revenue.view', 'reports.pnl.view', 'reports.cash.view', 'reports.inventory.view', 'reports.hr.view', 'reports.operations.view', 'reports.menu.view', 'reports.cancelled.view', 'reports.customers.view', 'reports.marketing.view', 'reports.revenue.export']}>
                                 <Reports />
                             </PrivateRoute>
                         }
@@ -263,7 +301,7 @@ const App = () => {
                     <Route
                         path="/admin/reports/inventory"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="reports.inventory.view">
                                 <ReportsInventory />
                             </PrivateRoute>
                         }
@@ -271,7 +309,7 @@ const App = () => {
                     <Route
                         path="/admin/reports/pnl"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="reports.pnl.view">
                                 <ReportsPnl />
                             </PrivateRoute>
                         }
@@ -279,24 +317,24 @@ const App = () => {
                     <Route
                         path="/admin/qr-order"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="settings.online.view">
                                 <QrOrder />
                             </PrivateRoute>
                         }
                     />
                     {/* Gói 26: Nhân sự */}
-                    <Route path="/admin/staff" element={<PrivateRoute><Staff /></PrivateRoute>} />
-                    <Route path="/admin/staff/roles" element={<PrivateRoute><Roles /></PrivateRoute>} />
-                    <Route path="/admin/admin-accounts" element={<PrivateRoute><AdminAccounts /></PrivateRoute>} />
-                    <Route path="/admin/staff/salary" element={<PrivateRoute><Salary /></PrivateRoute>} />
-                    <Route path="/admin/staff/holiday-policy" element={<PrivateRoute><HolidayPolicy /></PrivateRoute>} />
+                    <Route path="/admin/staff" element={<PrivateRoute perm="staff.employees.view"><Staff /></PrivateRoute>} />
+                    <Route path="/admin/staff/roles" element={<PrivateRoute perm="staff.roles.view"><Roles /></PrivateRoute>} />
+                    <Route path="/admin/admin-accounts" element={<PrivateRoute perm="staff.roles.edit"><AdminAccounts /></PrivateRoute>} />
+                    <Route path="/admin/staff/salary" element={<PrivateRoute perm={['staff.salary.summary.view', 'staff.salary.detail.view']}><Salary /></PrivateRoute>} />
+                    <Route path="/admin/staff/holiday-policy" element={<PrivateRoute perm="staff.salary.config"><HolidayPolicy /></PrivateRoute>} />
                     {/* Gói 35: Chấm công */}
-                    <Route path="/admin/attendance" element={<PrivateRoute><AttendanceGrid /></PrivateRoute>} />
-                    <Route path="/admin/attendance/violations" element={<PrivateRoute><Violations /></PrivateRoute>} />
-                    <Route path="/admin/attendance/shifts" element={<PrivateRoute><WorkShifts /></PrivateRoute>} />
-                    <Route path="/admin/attendance/scheduling" element={<PrivateRoute><Scheduling /></PrivateRoute>} />
-                    <Route path="/admin/attendance/requests" element={<PrivateRoute><LeaveRequests /></PrivateRoute>} />
-                    <Route path="/admin/attendance/qr" element={<PrivateRoute><AttendanceQr /></PrivateRoute>} />
+                    <Route path="/admin/attendance" element={<PrivateRoute perm="attendance.grid.view"><AttendanceGrid /></PrivateRoute>} />
+                    <Route path="/admin/attendance/violations" element={<PrivateRoute perm="staff.violations.view"><Violations /></PrivateRoute>} />
+                    <Route path="/admin/attendance/shifts" element={<PrivateRoute perm="attendance.shifts.view"><WorkShifts /></PrivateRoute>} />
+                    <Route path="/admin/attendance/scheduling" element={<PrivateRoute perm="attendance.schedules.view"><Scheduling /></PrivateRoute>} />
+                    <Route path="/admin/attendance/requests" element={<PrivateRoute perm="attendance.leaves.view"><LeaveRequests /></PrivateRoute>} />
+                    <Route path="/admin/attendance/qr" element={<PrivateRoute perm="attendance.qr.view"><AttendanceQr /></PrivateRoute>} />
                     {/* Gói 2 (2026-10-04): các mục menu Sapo chưa phát triển -> trang ComingSoon */}
                     {[
                         ['/admin/integrations', 'Đối tác tích hợp'],
@@ -305,7 +343,7 @@ const App = () => {
                             key={path}
                             path={path}
                             element={
-                                <PrivateRoute>
+                                <PrivateRoute perm="settings.general.view">
                                     <ComingSoon title={title} />
                                 </PrivateRoute>
                             }
@@ -314,7 +352,7 @@ const App = () => {
                     <Route
                         path="/admin/transactions"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="finance.transactions.view">
                                 <Transactions />
                             </PrivateRoute>
                         }
@@ -322,8 +360,17 @@ const App = () => {
                     <Route
                         path="/admin/transaction-categories"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="finance.categories.view">
                                 <TransactionCategories />
+                            </PrivateRoute>
+                        }
+                    />
+                    {/* Spec ca két POS hợp nhất (2026-12-08) mục 5: Lịch sử ca */}
+                    <Route
+                        path="/admin/shifts"
+                        element={
+                            <PrivateRoute perm="finance.transactions.view">
+                                <ShiftHistory />
                             </PrivateRoute>
                         }
                     />
@@ -331,7 +378,7 @@ const App = () => {
                     <Route
                         path="/admin/accounts"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="finance.transactions.view">
                                 <Accounts />
                             </PrivateRoute>
                         }
@@ -339,7 +386,7 @@ const App = () => {
                     <Route
                         path="/admin/prepaid-expenses"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="finance.transactions.view">
                                 <PrepaidExpenses />
                             </PrivateRoute>
                         }
@@ -347,7 +394,7 @@ const App = () => {
                     <Route
                         path="/admin/partners"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="inventory.partners.view">
                                 <Partners />
                             </PrivateRoute>
                         }
@@ -355,7 +402,7 @@ const App = () => {
                     <Route
                         path="/admin/suppliers"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="inventory.partners.view">
                                 <Suppliers />
                             </PrivateRoute>
                         }
@@ -363,7 +410,7 @@ const App = () => {
                     <Route
                         path="/admin/online"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="settings.online.view">
                                 <OnlineConfig />
                             </PrivateRoute>
                         }
@@ -371,7 +418,7 @@ const App = () => {
                     <Route
                         path="/admin/online/invite-friends"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="customers.invite.view">
                                 <InviteFriends />
                             </PrivateRoute>
                         }
@@ -380,7 +427,7 @@ const App = () => {
                     <Route
                         path="/admin/sapo"
                         element={
-                            <PrivateRoute>
+                            <PrivateRoute perm="settings.sapo.view">
                                 <SapoConfig />
                             </PrivateRoute>
                         }
@@ -390,16 +437,25 @@ const App = () => {
                         path="/pos" 
                         element={
                             <PrivateRoute>
-                                <PosScreenRoute />
+                                <UnifiedPosRoute />
                             </PrivateRoute>
                         } 
                     />
                     
-                    <Route 
-                        path="/kds" 
+                    <Route
+                        path="/pos-v2"
                         element={
                             <PrivateRoute>
-                                <KdsScreenRoute />
+                                <UnifiedPosRoute />
+                            </PrivateRoute>
+                        }
+                    />
+
+                    <Route
+                        path="/kds"
+                        element={
+                            <PrivateRoute>
+                                <UnifiedPosRoute screen="kitchen" />
                             </PrivateRoute>
                         } 
                     />

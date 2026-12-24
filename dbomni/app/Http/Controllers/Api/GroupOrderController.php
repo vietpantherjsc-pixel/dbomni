@@ -74,6 +74,16 @@ class GroupOrderController extends Controller
                 if ($product->is_service_fee || !$product->is_active) {
                     throw new Exception('Món không khả dụng.');
                 }
+                // Vá khẩn món 0đ (2026-12-08, ngài phán áp luôn cờ): món đang
+                // tắt bán trên Zalo không được vào giỏ nhóm.
+                if (empty($product->sell_on_zalo)) {
+                    throw new \App\Exceptions\ClientErrorException('order_item_no_price', 'Món ' . $product->name . ' hiện không bán trên kênh này. Bạn chọn món khác nhé.');
+                }
+                // Vá khẩn món 0đ (2026-12-08): chốt chặn lớp 2 như đơn thường —
+                // món chưa có giá bán online không được vào giỏ nhóm.
+                if ((float) $product->online_price <= 0) {
+                    throw new \App\Exceptions\ClientErrorException('order_item_no_price', 'Món ' . $product->name . ' hiện chưa có giá bán online nên chưa đặt được. Bạn chọn món khác nhé.');
+                }
                 $groupOpts = !empty($v['option_ids'])
                     ? ProductOption::whereIn('id', $v['option_ids'])->get()
                     : collect();
@@ -250,9 +260,16 @@ class GroupOrderController extends Controller
             // Spec mật khẩu §5.4: cờ đồng ý NĐ 13 để store() ghi mốc 'checkout'
             // (chốt đơn nhóm cũng qua store() nên cùng cổng cứng).
             'consent_agreed' => 'nullable|boolean',
+            // Đợt 3 mục B: ô B + phiên bản chính sách chuyển tiếp vào store().
+            'marketing_consent' => 'nullable|boolean',
+            'policy_version' => 'nullable|string|max:50',
             'points_redeem' => 'nullable|integer|min:0', // Loyalty 2.0: giữ lỏng cho client cũ — bị bỏ qua ở OnlineOrderController::store
             'note' => 'nullable|string|max:255',
             'referred_by' => 'nullable|string|max:20',
+            // Spec CP-11 (2026-11-25): nguồn ngoại tuyến của trưởng nhóm —
+            // thiếu dòng này thì validate ở đây nuốt mất trường trước khi
+            // store() nhận (cùng mẫu dropoff_source ở dưới).
+            'acq_source' => 'nullable|string|max:50',
             // HD-R1: báo giá hãng giao hàng cho đơn nhóm
             'delivery_package' => 'nullable|in:nhanh,sieu_toc',
             'delivery_quoted_fee' => 'nullable|numeric|min:0',
@@ -309,6 +326,9 @@ class GroupOrderController extends Controller
             'items' => $items,
         ]);
         $subRequest = Request::create('/api/online/orders', 'POST', $payload);
+        // Đợt 3 mục B: sự kiện đồng ý của đơn nhóm ghi nguồn group_order
+        // (attribute phía server — client không tự khai được nguồn này).
+        $subRequest->attributes->set('consent_source', 'group_order');
 
         /** @var OnlineOrderController $online */
         $online = app(OnlineOrderController::class);

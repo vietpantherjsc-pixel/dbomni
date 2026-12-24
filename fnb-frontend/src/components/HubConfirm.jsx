@@ -11,7 +11,7 @@ export default function HubConfirm({ open, title, message, confirmLabel = 'Xác 
       onClick={onCancel}
     >
       <div
-        style={{ background: '#fff', borderRadius: '16px 16px 0 0', padding: '18px 16px calc(18px + env(safe-area-inset-bottom))', width: '100%', maxWidth: 480 }}
+        style={{ background: '#fff', borderRadius: '4px 4px 0 0', padding: '18px 16px calc(18px + env(safe-area-inset-bottom))', width: '100%', maxWidth: 480 }}
         onClick={(e) => e.stopPropagation()}
       >
         {title && <div style={{ fontSize: 16, fontWeight: 800, color: '#24305E', marginBottom: 8 }}>{title}</div>}
@@ -19,13 +19,13 @@ export default function HubConfirm({ open, title, message, confirmLabel = 'Xác 
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
           <button
             onClick={onCancel}
-            style={{ flex: 1, minHeight: 48, borderRadius: 12, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700, fontSize: 14.5 }}
+            style={{ flex: 1, minHeight: 48, borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700, fontSize: 14.5 }}
           >
             {cancelLabel}
           </button>
           <button
             onClick={onConfirm}
-            style={{ flex: 1.4, minHeight: 48, borderRadius: 12, border: 'none', background: danger ? '#b42318' : '#24305E', color: '#fff', fontWeight: 800, fontSize: 14.5 }}
+            style={{ flex: 1.4, minHeight: 48, borderRadius: 2, border: 'none', background: danger ? '#b42318' : '#24305E', color: '#fff', fontWeight: 800, fontSize: 14.5 }}
           >
             {confirmLabel}
           </button>

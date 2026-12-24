@@ -73,18 +73,18 @@ export default function MonthInput({ value, onChange, className, style, disabled
       />
       <button type="button" aria-label="Mở bảng chọn tháng" aria-expanded={open} disabled={disabled}
         onMouseDown={(e) => e.preventDefault()} onClick={togglePicker}
-        style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', width: 40, height: 40, border: 0, borderRadius: 8, background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#24305E' }}>
+        style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', width: 40, height: 40, border: 0, borderRadius: 2, background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#24305E' }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v4" /><path d="M16 2v4" /><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18" /></svg>
       </button>
       {open && (
         <div onMouseDown={(e) => e.preventDefault()}
-          style={{ position: 'absolute', top: 'calc(100% + 6px)', ...(alignRight ? { right: 0 } : { left: 0 }), width: 256, maxWidth: 'calc(100vw - 16px)', background: '#fff', border: '1px solid #E4E8F0', borderRadius: 12, padding: 10, boxShadow: '0 10px 28px rgba(36,48,94,.14)', zIndex: 70, boxSizing: 'border-box' }}>
+          style={{ position: 'absolute', top: 'calc(100% + 6px)', ...(alignRight ? { right: 0 } : { left: 0 }), width: 256, maxWidth: 'calc(100vw - 16px)', background: '#fff', border: '1px solid #E4E8F0', borderRadius: 2, padding: 10, boxShadow: '0 10px 28px rgba(36,48,94,.14)', zIndex: 70, boxSizing: 'border-box' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
             <button type="button" aria-label="Năm trước" onClick={() => setViewYear((y) => y - 1)}
-              style={{ width: 36, height: 36, border: 0, borderRadius: 8, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: 'pointer' }}>‹</button>
+              style={{ width: 36, height: 36, border: 0, borderRadius: 2, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: 'pointer' }}>‹</button>
             <div style={{ fontSize: 14, fontWeight: 800, color: '#24305E' }}>Năm {viewYear}</div>
             <button type="button" aria-label="Năm sau" onClick={() => setViewYear((y) => y + 1)}
-              style={{ width: 36, height: 36, border: 0, borderRadius: 8, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: 'pointer' }}>›</button>
+              style={{ width: 36, height: 36, border: 0, borderRadius: 2, background: '#F5F6FA', color: '#24305E', fontSize: 17, cursor: 'pointer' }}>›</button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((mo) => {
@@ -93,7 +93,7 @@ export default function MonthInput({ value, onChange, className, style, disabled
               const isCur = viewYear === today.getFullYear() && mo === today.getMonth() + 1;
               return (
                 <button key={mo} type="button" onClick={() => pickMonth(mo)}
-                  style={{ position: 'relative', height: 38, border: 0, borderRadius: 8, fontSize: 13, fontWeight: isSel || isCur ? 700 : 400, background: isSel ? '#24305E' : '#F5F6FA', color: isSel ? '#fff' : '#23283B', cursor: 'pointer' }}>
+                  style={{ position: 'relative', height: 38, border: 0, borderRadius: 2, fontSize: 13, fontWeight: isSel || isCur ? 700 : 400, background: isSel ? '#24305E' : '#F5F6FA', color: isSel ? '#fff' : '#23283B', cursor: 'pointer' }}>
                   Th {mo}
                   {isCur && <span style={{ position: 'absolute', left: '50%', bottom: 4, transform: 'translateX(-50%)', width: 5, height: 5, borderRadius: '50%', background: isSel ? '#fff' : '#F5A623' }} />}
                 </button>

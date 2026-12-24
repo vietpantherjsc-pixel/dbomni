@@ -8,66 +8,35 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-// Gói 49: sổ địa chỉ giao hàng (Mini App). Xác thực đơn giản bằng customer_id
-// (khách đã đăng nhập SĐT + mã TV ở bước trước).
+// Gói 49: sổ địa chỉ giao hàng (Mini App). Đợt 3 (2026-12-12): xác thực
+// duy nhất bằng phiên token của đúng khách (Zalo/mật khẩu).
 class CustomerAddressController extends Controller
 {
-    // Gói SEC: xác thực customer_id + phone (chống IDOR đoán ID tuần tự)
-    // Audit 2026-10-23 BM-08: nâng ngang mức /online/customer — bắt buộc thêm
-    // member_code (bí mật định danh thật); SĐT một mình là thông tin công khai.
+    // Đợt 3 (Đại Vương chốt 2026-12-12): BỎ nhánh bộ ba customer_id +
+    // phone + member_code — sổ địa chỉ chỉ còn phiên token của đúng
+    // khách (địa chỉ giao hàng là dữ kiện cá nhân nhạy cảm, mã TV không
+    // còn là chứng thực). customer_id client gửi chỉ để đối chiếu khớp
+    // khách của phiên, không tự nó cấp quyền.
     private function resolveCustomer(Request $request): ?int
     {
+        $tokenCustomer = \App\Services\CustomerSessionService::resolveFromToken($request->bearerToken());
+        if (!$tokenCustomer) return null;
         $id = (int) $request->input('customer_id', $request->query('customer_id', 0));
-        // Spec mật khẩu §3.1: phiên token của đúng khách = đã xác thực.
-        if ($id > 0) {
-            $tokenCustomer = \App\Services\CustomerSessionService::resolveFromToken($request->bearerToken());
-            if ($tokenCustomer && (int) $tokenCustomer->id === $id) return $id;
-        }
-        $phone = trim((string) $request->input('phone', $request->query('phone', '')));
-        $memberCode = trim((string) $request->input('member_code', $request->query('member_code', '')));
-        if ($id <= 0 || $phone === '' || $memberCode === '') return null;
-        $customer = \App\Models\Customer::whereKey($id)->first();
-        if (!$customer) return null;
-        // Spec mật khẩu §3.2: cặp chết khi tài khoản đã đặt mật khẩu hoặc mã IMP.
-        if (!\App\Services\CustomerIdentityService::pairUsable($customer)) return null;
-        if (empty($customer->member_code) || !hash_equals((string) $customer->member_code, $memberCode)) return null;
-        // So sánh SĐT đã chuẩn hóa (bỏ ký tự không phải số)
-        // Chuẩn hóa SĐT: bỏ ký tự lạ, đổi đầu 84 -> 0 để +84... khớp 0...
-        $normalize = function ($p) {
-            $d = preg_replace('/[^0-9]/', '', (string) $p);
-            if (str_starts_with($d, '84') && strlen($d) >= 11) $d = '0' . substr($d, 2);
-            return $d;
-        };
-        if ($normalize($customer->phone) !== $normalize($phone)) return null;
-        return $id;
+        if ($id > 0 && (int) $tokenCustomer->id !== $id) return null;
+        return (int) $tokenCustomer->id;
     }
 
-    // Gói SEC: kiểm tra phone khớp với customer (dùng cho store/update/destroy)
-    // Audit 2026-10-23 BM-08: kèm member_code khớp mới coi là chủ sở hữu.
-    private function verifyCustomerPhone(int $customerId, ?string $phone, ?string $memberCode = null): bool
+    // Kiểm tra phiên token thuộc đúng khách $customerId (store/update/destroy).
+    private function verifyCustomer(int $customerId): bool
     {
-        // Spec mật khẩu §3.1: phiên token của đúng khách = đã xác thực.
         $tokenCustomer = \App\Services\CustomerSessionService::resolveFromToken(request()->bearerToken());
-        if ($tokenCustomer && (int) $tokenCustomer->id === $customerId) return true;
-        if (!$phone || !$memberCode) return false;
-        $customer = \App\Models\Customer::whereKey($customerId)->first();
-        if (!$customer) return false;
-        // Spec mật khẩu §3.2: cặp chết khi tài khoản đã đặt mật khẩu hoặc mã IMP.
-        if (!\App\Services\CustomerIdentityService::pairUsable($customer)) return false;
-        if (empty($customer->member_code) || !hash_equals((string) $customer->member_code, trim($memberCode))) return false;
-        // Chuẩn hóa SĐT: bỏ ký tự lạ, đổi đầu 84 -> 0 để +84... khớp 0...
-        $normalize = function ($p) {
-            $d = preg_replace('/[^0-9]/', '', (string) $p);
-            if (str_starts_with($d, '84') && strlen($d) >= 11) $d = '0' . substr($d, 2);
-            return $d;
-        };
-        return $normalize($customer->phone) === $normalize($phone);
+        return $tokenCustomer && (int) $tokenCustomer->id === $customerId;
     }
 
     public function index(Request $request): JsonResponse
     {
         $cid = $this->resolveCustomer($request);
-        if (!$cid) return response()->json(['success' => false, 'message' => 'Thiếu thông tin xác thực hoặc SĐT/mã thành viên không khớp'], 422);
+        if (!$cid) return response()->json(['success' => false, 'message' => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'], 422);
         $items = CustomerAddress::where('customer_id', $cid)
             ->orderByDesc('is_default')->orderByDesc('id')
             ->get()
@@ -84,8 +53,6 @@ class CustomerAddressController extends Controller
     {
         $v = $request->validate([
             'customer_id' => 'required|integer|exists:customers,id',
-            'phone' => 'required|string|max:20', // Gói SEC: xác thực chống IDOR
-            'member_code' => 'required|string|max:64', // Audit 23/10 BM-08
             'label' => 'nullable|string|max:50',
             'province' => 'nullable|string|max:100',
             'ward' => 'nullable|string|max:100',
@@ -96,8 +63,8 @@ class CustomerAddressController extends Controller
             'lat' => 'nullable|numeric|between:-90,90',
             'lng' => 'nullable|numeric|between:-180,180',
         ]);
-        if (!$this->verifyCustomerPhone((int) $v['customer_id'], $v['phone'] ?? null, $v['member_code'] ?? null)) {
-            return response()->json(['success' => false, 'message' => 'SĐT/mã thành viên không khớp với khách hàng.'], 403);
+        if (!$this->verifyCustomer((int) $v['customer_id'])) {
+            return response()->json(['success' => false, 'message' => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'], 403);
         }
         return DB::transaction(function () use ($v) {
             if (!empty($v['is_default'])) {
@@ -116,8 +83,6 @@ class CustomerAddressController extends Controller
     {
         $v = $request->validate([
             'customer_id' => 'required|integer|exists:customers,id',
-            'phone' => 'required|string|max:20', // Gói SEC
-            'member_code' => 'required|string|max:64', // Audit 23/10 BM-08
             'label' => 'nullable|string|max:50',
             'province' => 'nullable|string|max:100',
             'ward' => 'nullable|string|max:100',
@@ -137,8 +102,8 @@ class CustomerAddressController extends Controller
         if (!$request->has('lng')) {
             unset($v['lng']);
         }
-        if (!$this->verifyCustomerPhone((int) $v['customer_id'], $v['phone'] ?? null, $v['member_code'] ?? null)) {
-            return response()->json(['success' => false, 'message' => 'SĐT/mã thành viên không khớp với khách hàng.'], 403);
+        if (!$this->verifyCustomer((int) $v['customer_id'])) {
+            return response()->json(['success' => false, 'message' => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'], 403);
         }
         $a = CustomerAddress::where('id', $id)->where('customer_id', $v['customer_id'])->firstOrFail();
         // Spec bỏ ghim — tra tọa độ từ địa chỉ chữ (2026-11-12, mục 3):
@@ -169,11 +134,9 @@ class CustomerAddressController extends Controller
     {
         $request->validate([
             'customer_id' => 'required|integer|exists:customers,id',
-            'phone' => 'required|string|max:20', // Gói SEC
-            'member_code' => 'required|string|max:64', // Audit 23/10 BM-08
         ]);
-        if (!$this->verifyCustomerPhone((int) $request->input('customer_id'), $request->input('phone'), $request->input('member_code'))) {
-            return response()->json(['success' => false, 'message' => 'SĐT/mã thành viên không khớp với khách hàng.'], 403);
+        if (!$this->verifyCustomer((int) $request->input('customer_id'))) {
+            return response()->json(['success' => false, 'message' => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'], 403);
         }
         $a = CustomerAddress::where('id', $id)->where('customer_id', $request->input('customer_id'))->firstOrFail();
         $wasDefault = $a->is_default;

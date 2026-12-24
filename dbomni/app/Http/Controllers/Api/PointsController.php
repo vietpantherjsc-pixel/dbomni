@@ -110,21 +110,21 @@ class PointsController extends Controller
                 $locked = Customer::lockForUpdate()->findOrFail($customer->id);
                 $item = PointExchangeItem::with('promotion')->find($validated['item_id']);
                 if (!$item || !$item->is_active) {
-                    throw new \Exception('Món đổi này hiện không còn áp dụng.');
+                    throw new \App\Exceptions\ClientErrorException('points_item_unavailable', 'Món đổi này hiện không còn áp dụng.');
                 }
                 $promo = $item->promotion;
                 if (!$promo || !$promo->is_active
                     || ($promo->starts_at && now()->lt($promo->starts_at))
                     || ($promo->expires_at && now()->gt($promo->expires_at))) {
                     // Kiểm TRƯỚC khi trừ điểm (checklist: mẫu dừng → báo rõ, không trừ điểm rồi lỗi)
-                    throw new \Exception('Mẫu coupon của món đổi này đang tạm dừng. Vui lòng thử lại sau hoặc chọn món khác.');
+                    throw new \App\Exceptions\ClientErrorException('points_coupon_template_paused', 'Mẫu coupon của món đổi này đang tạm dừng. Vui lòng thử lại sau hoặc chọn món khác.');
                 }
                 $tier = $locked->tier;
                 if ($item->minTier) {
                     $tierRank = $tier ? (float) $tier->min_spent_window * 1000 + (float) $tier->sort_order : -1;
                     $minRank = (float) $item->minTier->min_spent_window * 1000 + (float) $item->minTier->sort_order;
                     if ($tierRank < $minRank) {
-                        throw new \Exception("Món này chỉ dành cho hạng {$item->minTier->name} trở lên.");
+                        throw new \App\Exceptions\ClientErrorException('points_tier_required', "Món này chỉ dành cho hạng {$item->minTier->name} trở lên.");
                     }
                 }
                 // Trần lượt: đếm theo số COUPON phân biệt của các dòng exchange
@@ -138,7 +138,7 @@ class PointsController extends Controller
                         ->distinct()
                         ->count('coupon_id');
                     if ($mine >= (int) $item->per_customer_limit) {
-                        throw new \Exception('Bạn đã đạt giới hạn đổi món này.');
+                        throw new \App\Exceptions\ClientErrorException('points_exchange_customer_limit', 'Bạn đã đạt giới hạn đổi món này.');
                     }
                 }
                 if ($item->daily_limit !== null) {
@@ -148,19 +148,19 @@ class PointsController extends Controller
                         ->distinct()
                         ->count('coupon_id');
                     if ($todayCount >= (int) $item->daily_limit) {
-                        throw new \Exception('Món này đã hết lượt đổi hôm nay. Vui lòng quay lại ngày mai.');
+                        throw new \App\Exceptions\ClientErrorException('points_exchange_daily_limit', 'Món này đã hết lượt đổi hôm nay. Vui lòng quay lại ngày mai.');
                     }
                 }
                 $price = $this->priceFor($item, $tier);
                 if ($loyalty->availablePoints($locked) < $price) {
-                    throw new \Exception("Chưa đủ điểm (cần {$price} điểm).");
+                    throw new \App\Exceptions\ClientErrorException('points_insufficient', "Chưa đủ điểm (cần {$price} điểm).");
                 }
                 // Trừ điểm FIFO (ghi transaction từng lô) TRƯỚC, phát coupon SAU;
                 // phát lỗi → exception → cả transaction rollback, điểm nguyên vẹn.
                 $allocation = $loyalty->spendFifo($locked, $price, 'exchange', 'Đổi điểm: ' . $item->name, null, $item->id);
                 $coupon = $issuer->issue($locked, $promo, 'points_exchange');
                 if (!$coupon) {
-                    throw new \Exception('Không phát được coupon cho món đổi này. Điểm của bạn không bị trừ.');
+                    throw new \App\Exceptions\ClientErrorException('points_coupon_issue_failed', 'Không phát được coupon cho món đổi này. Điểm của bạn không bị trừ.');
                 }
                 // Gắn coupon vào các dòng transaction của lượt đổi này — Admin
                 // thu hồi coupon sẽ hoàn điểm về đúng lô theo liên kết này.
@@ -177,7 +177,7 @@ class PointsController extends Controller
                 ];
             });
         } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => $this->clientErrorMessage($e)], 422);
+            return $this->clientErrorResponse($e, 422);
         }
 
         return response()->json([

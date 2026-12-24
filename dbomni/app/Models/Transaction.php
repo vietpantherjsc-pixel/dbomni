@@ -86,6 +86,21 @@ class Transaction extends Model
             ->where(fn ($w) => $w->whereNotNull('approved_by')->orWhereNotNull('approved_by_employee_id'));
     }
 
+    /**
+     * Cơ số TIỀN HIỆU LỰC dùng chung (Đợt 2 sổ tiền/kho, 2026-12-12):
+     * đã thanh toán, chưa bị từ chối, và đã qua duyệt — phiếu tự sinh từ
+     * duyệt nhập kho / nhập nhanh (related_type inbound_receipt/batch)
+     * sinh ra TỪ hành động duyệt nên hiệu lực ngay dù không mang dấu duyệt
+     * riêng (dữ liệu cũ cũng theo lệ này). Khớp cơ số trang Thu-Chi
+     * (TransactionController::index) và cashSummary phần chính.
+     */
+    public function scopeEffective($q)
+    {
+        return $q->where('status', 'paid')->whereNull('rejected_at')
+            ->where(fn ($w) => $w->where(fn ($a) => $a->whereNotNull('approved_by')->orWhereNotNull('approved_by_employee_id'))
+                ->orWhereIn('related_type', ['inbound_receipt', 'batch']));
+    }
+
     /** Đã bị từ chối — hồ sơ đóng (terminal). */
     public function scopeWasRejected($q)
     {

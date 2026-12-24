@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Services\CustomerSessionService;
 use App\Services\ZaloAuthService;
+use App\Support\CredentialLock;
 use App\Support\CustomerPasswordValidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,8 +20,9 @@ use Illuminate\Support\Facades\Log;
 // không điểm nào validate riêng lẻ.
 class CustomerPasswordController extends Controller
 {
-    public const LOCK_ATTEMPTS = 5;
-    public const LOCK_MINUTES = 15;
+    // Đợt 4 mục A: khóa mật khẩu khách đi qua bộ máy lũy tiến dùng chung
+    // CredentialLock (sai 5 → khóa 5'→15'→60'→trần 4 giờ trong 24h),
+    // thay khóa cố định 15 phút trước đây.
 
     /** Thông tin khách trả về ở các endpoint mật khẩu/phiên (hiển thị, không bí mật). */
     public static function profilePayload(Customer $customer): array
@@ -72,49 +74,43 @@ class CustomerPasswordController extends Controller
             'password' => 'required|string',
         ]);
         $phone = trim($v['phone']);
-        $generic = 'SĐT hoặc mật khẩu chưa đúng.';
+        // Đợt 4 mục A: MỘT câu duy nhất cho mọi trạng thái sai/khóa/không
+        // tồn tại/chưa đặt mật khẩu — không lộ SĐT nào có tài khoản mật
+        // khẩu hay đang bị khóa, không lộ còn mấy lần/phút (bỏ hẳn
+        // account_locked + locked_minutes của cơ chế cũ).
+        $fail = fn () => response()->json([
+            'success' => false,
+            'code' => 'invalid_credentials',
+            'error' => 'invalid_credentials',
+            'message' => CredentialLock::PUBLIC_FAIL_MESSAGE,
+        ], 401);
+
+        // Chiều IP chống dò rải nhiều SĐT (cổng khách).
+        if (CredentialLock::ipBlocked('customer_password', $request->ip())) {
+            return $fail();
+        }
 
         $customer = Customer::where('phone', $phone)->first();
         // Chống liệt kê: không lộ tài khoản có/không có mật khẩu.
         if (!$customer || empty($customer->password_hash)) {
-            return response()->json(['success' => false, 'message' => $generic], 401);
+            CredentialLock::registerIpFailure('customer_password', $request->ip());
+            return $fail();
         }
 
-        // Khóa tạm theo tài khoản: sai 5 lần liên tiếp → khóa 15 phút;
-        // trong thời gian khóa kể cả mật khẩu đúng cũng bị từ chối.
-        if ($customer->password_locked_until && $customer->password_locked_until->isFuture()) {
-            $minutes = max(1, (int) ceil(now()->diffInSeconds($customer->password_locked_until) / 60));
-            return response()->json([
-                'success' => false,
-                'code' => 'account_locked',
-                'message' => "Tài khoản đang bị khóa tạm thời. Vui lòng thử lại sau {$minutes} phút.",
-                'locked_minutes' => $minutes,
-            ], 423);
-        }
-        // Hết hạn khóa → bộ đếm về 0 trước khi xét lần thử mới.
-        // T-05: ghi 2 cột khóa bằng gán trực tiếp + save() (không qua
-        // update()): chúng là trạng thái nội bộ do server quản, không nằm
-        // trong Customer::$fillable nên update() bị Eloquent lặng lẽ bỏ qua.
-        if ($customer->password_locked_until && $customer->password_locked_until->isPast()) {
-            $customer->password_failed_attempts = 0;
-            $customer->password_locked_until = null;
-            $customer->save();
+        // Đang khóa: mật khẩu đúng cũng bị từ chối, không đếm thêm (khóa
+        // không tự dài ra), câu báo giống hệt sai mật khẩu.
+        if (CredentialLock::isLocked($customer, 'password')) {
+            return $fail();
         }
 
         if (!Hash::check($v['password'], $customer->password_hash)) {
-            $attempts = (int) $customer->password_failed_attempts + 1;
-            $customer->password_failed_attempts = $attempts;
-            if ($attempts >= static::LOCK_ATTEMPTS) {
-                $customer->password_locked_until = now()->addMinutes(static::LOCK_MINUTES);
-                Log::info('[MatKhauKhach] Khoa tai khoan do sai mat khau', ['customer_id' => $customer->id, 'ip' => $request->ip()]);
-            }
-            $customer->save();
-            return response()->json(['success' => false, 'message' => $generic], 401);
+            CredentialLock::registerFailure($customer, 'password', 'customer_password_login', $request->ip());
+            CredentialLock::registerIpFailure('customer_password', $request->ip());
+            return $fail();
         }
 
-        $customer->password_failed_attempts = 0;
-        $customer->password_locked_until = null;
-        $customer->save();
+        // Đúng mật khẩu: xóa bộ đếm sai, giữ bậc leo thang trong ngày.
+        CredentialLock::clearFailures($customer, 'password');
         $issued = CustomerSessionService::issue($customer, 'password', $request);
         Log::info('[MatKhauKhach] Dang nhap bang mat khau', ['customer_id' => $customer->id, 'ip' => $request->ip()]);
 
@@ -185,8 +181,9 @@ class CustomerPasswordController extends Controller
             }
             $customer->password_hash = Hash::make($newPassword);
             $customer->password_set_at = now();
-            $customer->password_failed_attempts = 0;
-            $customer->password_locked_until = null;
+            // Đợt 4 mục A: đặt lại qua Zalo đã xác thực → mở khóa trọn
+            // (bộ đếm + bậc leo thang), khách vào lại được ngay.
+            CredentialLock::unlock($customer, 'password');
             // SĐT khớp và zalo_id trống/chưa-ai-dùng → cập nhật theo người
             // đang giữ SĐT đã xác thực (đúng neo BM-01).
             $customer->zalo_id = $zaloId;
@@ -246,8 +243,16 @@ class CustomerPasswordController extends Controller
             'current_password' => 'required|string',
         ]);
         if (empty($customer->password_hash) || !Hash::check($v['current_password'], $customer->password_hash)) {
+            // Đợt 4 mục A: sai mật khẩu hiện tại tính bộ đếm riêng; đủ 10
+            // lần → thu hồi mọi phiên (buộc đăng nhập lại), KHÔNG khóa
+            // đăng nhập.
+            if (!empty($customer->password_hash)
+                && CredentialLock::registerChangePasswordFailure('customer', $customer->id)) {
+                CustomerSessionService::revokeAll($customer);
+            }
             return response()->json(['success' => false, 'message' => 'Mật khẩu hiện tại chưa đúng.'], 422);
         }
+        CredentialLock::clearChangePasswordFailures('customer', $customer->id);
         [$newPassword, $errResp] = $this->newPasswordInput($request);
         if ($errResp) return $errResp;
 
@@ -256,9 +261,8 @@ class CustomerPasswordController extends Controller
 
         $customer->password_hash = Hash::make($newPassword);
         $customer->password_set_at = now();
-        $customer->password_failed_attempts = 0;
-        $customer->password_locked_until = null;
         $customer->save();
+        CredentialLock::clearFailures($customer, 'password');
         $current = CustomerSessionService::sessionFromRequest($request);
         CustomerSessionService::revokeOthers($customer, $current?->id);
         Log::info('[MatKhauKhach] Doi mat khau', ['customer_id' => $customer->id, 'ip' => $request->ip()]);
@@ -289,8 +293,8 @@ class CustomerPasswordController extends Controller
         DB::transaction(function () use ($customer, $newPassword) {
             $customer->password_hash = Hash::make($newPassword);
             $customer->password_set_at = now();
-            $customer->password_failed_attempts = 0;
-            $customer->password_locked_until = null;
+            // Đợt 4 mục A: đặt tại quầy qua cửa sổ hỗ trợ → mở khóa trọn.
+            CredentialLock::unlock($customer, 'password');
             // Đóng cửa sổ ngay (một lần dùng) + ghi mốc đặt qua quầy.
             $customer->password_setup_until = null;
             $customer->password_setup_at = now();

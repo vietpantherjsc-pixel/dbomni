@@ -44,7 +44,9 @@ export async function loadFont(api) {
     const stored = getStoredFont();
     applyFont(stored || DEFAULT_FONT);
     try {
-        const res = await api.get(API + '/settings');
+        // Đợt 1 khóa cổng quyền: đường tối thiểu trước (thu ngân qua được),
+        // vai Admin không có lá đơn hàng thì rơi về /settings đầy đủ.
+        const res = await api.get(API + '/settings/pos').catch(() => api.get(API + '/settings'));
         const family = res.data && res.data.font_family;
         if (family && family !== stored) applyFont(family);
     } catch (e) { /* giữ font local */ }

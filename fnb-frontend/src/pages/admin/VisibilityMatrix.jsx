@@ -95,12 +95,12 @@ export default function VisibilityMatrix({
     const content = (
         <>
             <style>{`
-                .visw-switch { position: relative; width: 40px; height: 22px; display: inline-block; vertical-align: middle; }
+                .visw-switch { position: relative; width: 48px; height: 26px; display: inline-block; vertical-align: middle; flex: none; }
                 .visw-switch input { opacity: 0; width: 0; height: 0; }
                 .visw-slider { position: absolute; inset: 0; background: #d1d5db; border-radius: 20px; transition: .2s; cursor: pointer; }
-                .visw-slider:before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+                .visw-slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
                 .visw-switch input:checked + .visw-slider { background: #16a34a; }
-                .visw-switch input:checked + .visw-slider:before { transform: translateX(18px); }
+                .visw-switch input:checked + .visw-slider:before { transform: translateX(22px); }
                 .visw-switch input:disabled + .visw-slider { opacity: .5; cursor: not-allowed; }
             `}</style>
             <div className="p-5">
@@ -139,13 +139,13 @@ export default function VisibilityMatrix({
                                                     <button
                                                         onClick={() => setColumn(b.id, false)}
                                                         disabled={busy}
-                                                        className="text-blue-600 hover:underline disabled:opacity-40"
+                                                        className="m-act text-blue-600 hover:underline disabled:opacity-40"
                                                     >Bật hết</button>
                                                     <span className="mx-1 text-gray-300">·</span>
                                                     <button
                                                         onClick={() => setColumn(b.id, true)}
                                                         disabled={busy}
-                                                        className="text-blue-600 hover:underline disabled:opacity-40"
+                                                        className="m-act text-blue-600 hover:underline disabled:opacity-40"
                                                     >Tắt hết</button>
                                                 </div>
                                             </th>
@@ -165,11 +165,11 @@ export default function VisibilityMatrix({
                                                         )}
                                                     </div>
                                                     {hn.length === 0 ? (
-                                                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">
+                                                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-[2px] bg-green-50 text-green-700 border border-green-200">
                                                             Hiện ở tất cả CN
                                                         </span>
                                                     ) : (
-                                                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                                                        <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-[2px] bg-red-50 text-red-700 border border-red-200">
                                                             Đang ẩn ở: {hn.join(', ')}
                                                         </span>
                                                     )}

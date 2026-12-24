@@ -169,7 +169,7 @@ function PayrollLockBar({ month, branches, isBranchOwner, ownerBranchId }) {
                     <div className="flex flex-wrap items-center gap-3">
                         <span className="text-[14px] font-bold text-green-700">🔒 Đã chốt lương tháng {month} (toàn hệ)</span>
                         <span className="text-[13px] text-gray-600">({st.locked_at} — tổng thực nhận {Number(st.net_total).toLocaleString('vi-VN')}đ)</span>
-                        <button onClick={() => askUnlock(null)} className="px-3 py-1.5 rounded border border-red-300 text-red-600 text-[13px]">Mở khóa toàn hệ</button>
+                        <button onClick={() => askUnlock(null)} className="px-3 py-1.5 rounded border border-red-300 text-red-600 text-[13px] min-h-[36px]">Mở khóa toàn hệ</button>
                     </div>
                 ) : (<>
                     <div className="flex flex-wrap items-center gap-3">
@@ -184,7 +184,7 @@ function PayrollLockBar({ month, branches, isBranchOwner, ownerBranchId }) {
                                         {lockOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                                     </select>
                                 )}
-                                <button onClick={doLock} className="px-4 py-1.5 rounded bg-[#24305E] text-white text-[13px] font-medium">Chốt lương tháng</button>
+                                <button onClick={doLock} className="px-4 py-1.5 rounded bg-[#24305E] text-white text-[13px] font-medium min-h-[36px]">Chốt lương tháng</button>
                             </>
                         )}
                     </div>
@@ -200,7 +200,7 @@ function PayrollLockBar({ month, branches, isBranchOwner, ownerBranchId }) {
                         </div>
                     )}
                 </>)}
-                <button onClick={() => setShowHist(!showHist)} className="text-[13px] text-gray-500 underline mt-1">Lịch sử chốt/mở khóa</button>
+                <button onClick={() => setShowHist(!showHist)} className="m-act text-gray-500 underline mt-1">Lịch sử chốt/mở khóa</button>
             </div>
             {showHist && st.logs?.length > 0 && (
                 <div className="mt-2 border rounded-lg bg-white text-[13px]">
@@ -341,12 +341,12 @@ function TotalSalaryTab({ month }) {
             {!isBranchOwner && (
             <div className="flex gap-2 mb-4 flex-wrap items-center">
                 <button onClick={() => setViewMode('all')}
-                    className={'px-4 py-2 rounded-full text-[13px] font-medium border ' + (viewMode === 'all' ? 'bg-[#24305E] text-white border-[#24305E]' : 'bg-white text-gray-600 border-gray-300')}>
+                    className={'px-4 py-2 rounded-[2px] text-[13px] font-medium border ' + (viewMode === 'all' ? 'bg-[#24305E] text-white border-[#24305E]' : 'bg-white text-gray-600 border-gray-300')}>
                     Tất cả chi nhánh
                 </button>
                 {branches.map((b) => (
                     <button key={b.id} onClick={() => setViewMode(String(b.id))}
-                        className={'px-4 py-2 rounded-full text-[13px] font-medium border ' + (viewMode === String(b.id) ? 'bg-[#24305E] text-white border-[#24305E]' : 'bg-white text-gray-600 border-gray-300')}>
+                        className={'px-4 py-2 rounded-[2px] text-[13px] font-medium border ' + (viewMode === String(b.id) ? 'bg-[#24305E] text-white border-[#24305E]' : 'bg-white text-gray-600 border-gray-300')}>
                         {b.name}
                     </button>
                 ))}
@@ -588,7 +588,7 @@ export default function Salary() {
     const editable = canEdit; // tên cũ: ngày công / lỗi chuyên cần / ghi chú tháng
     const s = payroll?.summary, ins = payroll?.insurance;
     const inp = 'border border-gray-300 rounded px-2 py-1.5 text-[13px] w-full';
-    const btn = 'px-3 py-1.5 rounded text-[13px] font-medium ';
+    const btn = 'px-3 py-1.5 rounded text-[13px] font-medium min-h-[36px] ';
 
     const saveDays = async () => {
         // UX 2026-10-26 (🟠17): chặn lưu khi giờ vào/ra sai định dạng HH:MM 24h
@@ -706,7 +706,7 @@ export default function Salary() {
 
                 <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200 mb-4">
                     {[['sheet', 'Bảng lương'], ['days', 'Chi tiết ngày công'], ['other', 'Mức lương / Ứng / Thưởng / BHXH'], ['total', 'Tổng lương']].concat(isOwner ? [['audit', 'Nhật ký lương']] : []).map(([k, l]) => (
-                        <button key={k} onClick={() => setTab(k)} className={'px-4 py-2.5 text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (tab === k ? 'border-[#24305E] text-[#24305E] font-medium' : 'border-transparent text-gray-500')}>{l}</button>
+                        <button key={k} onClick={() => setTab(k)} className={'px-4 py-2.5 min-h-[40px] text-[13px] whitespace-nowrap border-b-2 -mb-px ' + (tab === k ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]' : 'border-transparent text-gray-500')}>{l}</button>
                     ))}
                 </div>
 
@@ -732,10 +732,10 @@ export default function Salary() {
                                 </tr>
                                 {payroll.days.map((d, i) => (
                                     <tr key={i} className="text-center">
-                                        <td className="px-3 py-1.5 border border-gray-300">{fmtDate(d.date)}{d.is_holiday && <span className="inline-block ml-1 bg-red-50 text-red-600 border border-red-200 rounded-full px-1.5 text-[10px] font-bold" title={d.holiday_name}>x{d.multiplier}</span>}</td>
+                                        <td className="px-3 py-1.5 border border-gray-300">{fmtDate(d.date)}{d.is_holiday && <span className="inline-block ml-1 bg-red-50 text-red-600 border border-red-200 rounded-[2px] px-1.5 text-[10px] font-bold" title={d.holiday_name}>x{d.multiplier}</span>}</td>
                                         <td className="px-3 py-1.5 border border-gray-300">{fmtTime(d.check_in) || ''}</td>
                                         <td className="px-3 py-1.5 border border-gray-300">{fmtTime(d.check_out) || ''}</td>
-                                        <td className="px-3 py-1.5 border border-gray-300">{d.hours == null ? '' : fmtH(d.hours)}{d.hours_source === 'attendance' && <span className="inline-block ml-1 bg-[#eef0f8] text-[#24305E] border border-[#dbe1f5] rounded-full px-1.5 text-[10px] font-bold" title="Giờ từ chấm công">chấm công</span>}{d.hours_source === 'leave' && <span className="inline-block ml-1 bg-gray-100 text-gray-500 border border-gray-200 rounded-full px-1.5 text-[10px] font-bold" title="Nghỉ được duyệt">nghỉ</span>}</td>
+                                        <td className="px-3 py-1.5 border border-gray-300">{d.hours == null ? '' : fmtH(d.hours)}{d.hours_source === 'attendance' && <span className="inline-block ml-1 bg-[#eef0f8] text-[#24305E] border border-[#dbe1f5] rounded-[2px] px-1.5 text-[10px] font-bold" title="Giờ từ chấm công">chấm công</span>}{d.hours_source === 'leave' && <span className="inline-block ml-1 bg-gray-100 text-gray-500 border border-gray-200 rounded-[2px] px-1.5 text-[10px] font-bold" title="Nghỉ được duyệt">nghỉ</span>}</td>
                                         <td className="px-3 py-1.5 border border-gray-300">{d.meal_count > 1 ? 'X' + d.meal_count : (d.meal_count ? 'X' : '')}</td>
                                     </tr>
                                 ))}
@@ -798,7 +798,7 @@ export default function Salary() {
                                         <tr key={d.date + '|' + (d.branch_id || '')} className="border-t border-gray-100">
                                             <td className="px-3 py-1.5 whitespace-nowrap">{fmtDate(d.date)}</td>
                                             <td className="px-3 py-1.5 whitespace-nowrap text-[12px]">
-                                                {d.branch_name ? <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full px-2 py-0.5 font-medium">{d.branch_name}</span> : <span className="text-gray-300">—</span>}
+                                                {d.branch_name ? <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-[2px] px-2 py-0.5 font-medium">{d.branch_name}</span> : <span className="text-gray-300">—</span>}
                                             </td>
                                             {['check_in', 'check_out'].map((k) => (
                                                 <td key={k} className="px-2 py-1"><TimeInput disabled={!editable} value={d[k] || ''}
@@ -807,8 +807,8 @@ export default function Salary() {
                                             <td className="px-2 py-1"><div className="flex items-center gap-1">
                                                 <input disabled={!editable} type="number" step="0.01" min="0" value={d.hours ?? ''}
                                                     onChange={(e) => { const nd = [...days]; nd[i].hours = e.target.value; if (!nd[i].meal_manual) nd[i].meal_count = (Number(e.target.value) || 0) >= Number(mealCfg.meal_min_hours || 14.5) ? 1 : 0; setDays(nd); }} className={inp + ' !w-24'} placeholder="tự tính" />
-                                                {d.hours_source === 'attendance' && <span className="text-[10px] font-bold text-[#24305E] bg-[#eef0f8] border border-[#dbe1f5] rounded-full px-1.5 py-0.5 whitespace-nowrap" title="Giờ đổ từ chấm công — sửa tay sẽ chuyển thành nhập tay">chấm công</span>}
-                                                {d.hours_source === 'leave' && <span className="text-[10px] font-bold text-gray-500 bg-gray-100 border border-gray-200 rounded-full px-1.5 py-0.5 whitespace-nowrap" title="Nghỉ được duyệt = 0 giờ">nghỉ</span>}
+                                                {d.hours_source === 'attendance' && <span className="text-[10px] font-bold text-[#24305E] bg-[#eef0f8] border border-[#dbe1f5] rounded-[2px] px-1.5 py-0.5 whitespace-nowrap" title="Giờ đổ từ chấm công — sửa tay sẽ chuyển thành nhập tay">chấm công</span>}
+                                                {d.hours_source === 'leave' && <span className="text-[10px] font-bold text-gray-500 bg-gray-100 border border-gray-200 rounded-[2px] px-1.5 py-0.5 whitespace-nowrap" title="Nghỉ được duyệt = 0 giờ">nghỉ</span>}
                                             </div></td>
                                             <td className="px-2 py-1"><div className="flex items-center gap-1">
                                                 <input disabled={!editable} type="number" min="0" max="10" value={d.meal_count || ''}
@@ -831,7 +831,7 @@ export default function Salary() {
                             {hist?.wage_levels?.map((w) => (
                                 <div key={w.id} className="flex items-center justify-between text-[13px] border-b border-gray-100 py-2">
                                     <span>{fmt(w.hourly_rate)}đ/h <span className="text-gray-400">({fmtDate(w.start_date)} → {fmtDate(w.end_date) || 'nay'})</span></span>
-                                    {canConfig && <button onClick={() => del(API + '/salary/wage-levels/' + w.id)} className="text-red-500 text-[12px]">Xóa</button>}
+                                    {canConfig && <button onClick={() => del(API + '/salary/wage-levels/' + w.id)} className="m-act text-red-500">Xóa</button>}
                                 </div>
                             ))}
                             {canConfig && <div className="grid grid-cols-2 gap-2 mt-3">
@@ -848,7 +848,7 @@ export default function Salary() {
                             {hist?.rank_wage_levels?.map((w) => (
                                 <div key={w.id} className="flex items-center justify-between text-[13px] border-b border-gray-100 py-2">
                                     <span>{fmt(w.amount)}đ/h <span className="text-gray-400">({fmtDate(w.start_date)} → {fmtDate(w.end_date) || 'nay'})</span></span>
-                                    {canConfig && <button onClick={() => del(API + '/salary/rank-wage-levels/' + w.id)} className="text-red-500 text-[12px]">Xóa</button>}
+                                    {canConfig && <button onClick={() => del(API + '/salary/rank-wage-levels/' + w.id)} className="m-act text-red-500">Xóa</button>}
                                 </div>
                             ))}
                             {canConfig && <div className="grid grid-cols-2 gap-2 mt-3">
@@ -864,7 +864,7 @@ export default function Salary() {
                             {hist?.advances?.filter((a) => a.date?.startsWith(month)).map((a) => (
                                 <div key={a.id} className="flex items-center justify-between text-[13px] border-b border-gray-100 py-2">
                                     <span>{fmt(a.amount)}đ <span className="text-gray-400">({fmtDate(a.date)}{a.note ? ' — ' + a.note : ''})</span></span>
-                                    {canMoney && <button onClick={() => del(API + '/salary/advances/' + a.id)} className="text-red-500 text-[12px]">Xóa</button>}
+                                    {canMoney && <button onClick={() => del(API + '/salary/advances/' + a.id)} className="m-act text-red-500">Xóa</button>}
                                 </div>
                             ))}
                             {canMoney && <div className="grid grid-cols-3 gap-2 mt-3">
@@ -880,7 +880,7 @@ export default function Salary() {
                             {hist?.bonuses?.filter((b) => b.date?.startsWith(month)).map((b) => (
                                 <div key={b.id} className="flex items-center justify-between text-[13px] border-b border-gray-100 py-2">
                                     <span>{BONUS_TYPE_LABELS[b.type] || b.type}: {fmt(b.amount)}đ <span className="text-gray-400">({fmtDate(b.date)}{b.note ? ' — ' + b.note : ''})</span></span>
-                                    {canMoney && <button onClick={() => del(API + '/salary/bonuses/' + b.id)} className="text-red-500 text-[12px]">Xóa</button>}
+                                    {canMoney && <button onClick={() => del(API + '/salary/bonuses/' + b.id)} className="m-act text-red-500">Xóa</button>}
                                 </div>
                             ))}
                             {canMoney && <div className="grid grid-cols-2 gap-2 mt-3">

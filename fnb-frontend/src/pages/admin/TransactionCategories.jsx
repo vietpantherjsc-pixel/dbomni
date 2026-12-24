@@ -124,11 +124,11 @@ const TransactionCategories = () => {
                                         <td className="px-4 py-3 font-medium">
                                             {r.name}
                                             {r.is_system && (
-                                                <span className="ml-2 text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Hệ thống</span>
+                                                <span className="ml-2 text-[11px] px-2 py-0.5 rounded-[2px] bg-blue-50 text-blue-700 border border-blue-200">Hệ thống</span>
                                             )}
                                         </td>
                                         <td className="px-4 py-3">
-                                            <span className={`text-[11px] px-2 py-0.5 rounded-full border ${
+                                            <span className={`text-[11px] px-2 py-0.5 rounded-[2px] border ${
                                                 r.type === 'income'
                                                     ? 'bg-green-50 text-green-700 border-green-200'
                                                     : 'bg-red-50 text-red-700 border-red-200'
@@ -136,13 +136,13 @@ const TransactionCategories = () => {
                                         </td>
                                         <td className="px-4 py-3">
                                             {r.type !== 'expense' ? <span className="text-gray-400">—</span> : r.cost_type ? (
-                                                <span className={`text-[11px] px-2 py-0.5 rounded-full border ${
+                                                <span className={`text-[11px] px-2 py-0.5 rounded-[2px] border ${
                                                     r.cost_type === 'fixed'
                                                         ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                                                         : 'bg-amber-50 text-amber-700 border-amber-200'
                                                 }`}>{COST_TYPE_LABEL[r.cost_type]}</span>
                                             ) : (
-                                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-300 font-semibold">Chưa phân loại</span>
+                                                <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-orange-50 text-orange-700 border border-orange-300 font-semibold">Chưa phân loại</span>
                                             )}
                                         </td>
                                         <td className="px-4 py-3 text-right whitespace-nowrap">

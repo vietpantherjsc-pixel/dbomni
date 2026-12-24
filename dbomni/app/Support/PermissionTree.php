@@ -81,6 +81,10 @@ class PermissionTree
                 // Chỉ số 360 đợt 2 (N-3): mục tiêu doanh thu tháng — lá thật
                 // mới, không dùng alias finance.manage (chỉ nở lúc migrate).
                 ['key' => 'targets', 'label' => 'Mục tiêu doanh thu tháng', 'actions' => ['edit'], 'scope' => 'branch'],
+                // Đợt 1 khóa cổng quyền (2026-12-11): ca két POS có lá riêng —
+                // view = xem ca đang mở; operate = mở ca/chi tại ca/kết ca.
+                // Cấp cho mẫu Thu ngân (thao tác tại POS).
+                ['key' => 'shifts', 'label' => 'Ca két POS (mở/kết ca, chi tại ca)', 'actions' => ['view', 'operate'], 'scope' => 'branch'],
             ],
         ],
         [
@@ -91,6 +95,9 @@ class PermissionTree
                 ['key' => 'exchange', 'label' => 'Cửa hàng điểm (vật phẩm đổi điểm)', 'actions' => ['view', 'create', 'edit', 'delete'], 'scope' => 'system'],
                 ['key' => 'minigame', 'label' => 'Minigame (cấu hình · thống kê · phiên chơi)', 'actions' => ['view', 'edit'], 'scope' => 'system'],
                 ['key' => 'invite', 'label' => 'Mời bạn / affiliate', 'actions' => ['view'], 'scope' => 'system'],
+                // Đợt 3 mục B (NĐ13): hàng đợi yêu cầu quyền riêng tư +
+                // dữ kiện quá hạn (Admin, tuyến sau dùng 2 lá này).
+                ['key' => 'privacy', 'label' => 'Quyền riêng tư khách (yêu cầu xóa/xuất dữ kiện)', 'actions' => ['view', 'edit'], 'scope' => 'system'],
             ],
         ],
         [

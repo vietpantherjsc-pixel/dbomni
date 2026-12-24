@@ -30,7 +30,8 @@ use Illuminate\Support\Str;
 
 // SPEC R&D (2026-10-21, Đại Vương chốt):
 // - Menu cấp 1 "R&D" (ngoại lệ UI-MAP đã được duyệt), trang /admin/rd 3 tab.
-// - Phân quyền: XEM = products.rd.view hoặc reports.overview.view; GHI/DUYỆT = products.rd.edit.
+// - Phân quyền: XEM = products.rd.view (lá riêng — Đại Vương chốt 2026-12-11,
+//   không đi kèm reports.overview.view nữa); GHI/DUYỆT = products.rd.edit.
 // - Giá vốn nháp tính ĐÚNG logic ProductController::calcCost (lô mới nhất ÷ hệ số quy đổi).
 // - Hòa vốn đúng công thức spec 5.2 (số bán thật; biến phí gồm giá vốn NL + chiết khấu kênh).
 class RDController extends Controller
@@ -38,7 +39,7 @@ class RDController extends Controller
     // ================= dùng chung =================
 
     /**
-     * Quyền xem: products.rd.view HOẶC reports.overview.view.
+     * Quyền xem: products.rd.view (lá riêng từ 2026-12-11).
      * Mirror ĐÚNG ngữ nghĩa CheckPermission (Gói 26): User (admin) = full quyền;
      * Employee = còn hoạt động + ma trận roles.permissions qua Role::hasPermission().
      * Không dùng Spatie can() — User không được gán quyền Spatie (hotfix 2026-10-21).
@@ -56,7 +57,7 @@ class RDController extends Controller
                 return false;
             }
             $role = $actor->role;
-            return $role && ($role->hasPermission('products.rd.view') || $role->hasPermission('reports.overview.view'));
+            return $role && $role->hasPermission('products.rd.view');
         }
         return false;
     }
@@ -629,7 +630,9 @@ class RDController extends Controller
             }
             $from = Carbon::createFromFormat('Y-m', $months[0]['ym'])->startOfMonth();
             $to = Carbon::createFromFormat('Y-m', $months[count($months) - 1]['ym'])->endOfMonth();
-            $q = Transaction::where('type', 'expense')->where('status', 'paid')
+            // Đợt 2 (2026-12-12): cơ số đã duyệt thống nhất — loại phiếu
+            // chờ duyệt + đã từ chối khỏi điện nước tự động.
+            $q = Transaction::effective()->where('type', 'expense')
                 ->where('category_id', $catId)
                 ->whereBetween('paid_at', [$from->toDateString(), $to->toDateString()]);
             if ($branchId !== null) {
@@ -892,7 +895,7 @@ class RDController extends Controller
         // phí ship (OnlineOrderController lưu subtotal + shipping) → trừ lại
         // cho đơn zalo để doanh thu hòa vốn chỉ gồm tiền hàng.
         $revenue = (float) $orders->sum(fn($o) => (float) $o->subtotal_amount - (float) $o->discount_amount
-            - ($o->online_channel === 'zalo' ? (float) $o->shipping_fee : 0));
+            - (($o->online_channel === 'zalo' || ($o->online_channel === 'pos' && $o->order_type === 'delivery')) ? (float) $o->shipping_fee : 0));
         $commission = (float) $orders->sum('commission_amount');
         $items = \App\Models\OrderItem::whereIn('order_id', $orders->pluck('id')->all())->get();
         $bomCost = $this->bomCostForItems($items, $branchId);

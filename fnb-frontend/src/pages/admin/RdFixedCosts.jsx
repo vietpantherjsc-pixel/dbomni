@@ -117,12 +117,12 @@ export default function RdFixedCosts({ meta }) {
                 </td>
                 <td className="text-right m-num font-semibold">{fmt(r.amount)}</td>
                 <td className="text-right whitespace-nowrap">
-                  <button onClick={() => setEditRow({ id: r.id, name: r.name, amount: r.amount })} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Sửa</button>
+                  <button onClick={() => setEditRow({ id: r.id, name: r.name, amount: r.amount })} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Sửa</button>
                   {r.source !== 'manual' && r.is_overridden && (
-                    <button onClick={() => resetAuto(r)} className="text-xs font-semibold hover:underline mr-3" style={{ color: '#059669' }}>Lấy lại số tự động</button>
+                    <button onClick={() => resetAuto(r)} className="m-act hover:underline mr-1" style={{ color: '#059669' }}>Lấy lại số tự động</button>
                   )}
                   {r.source === 'manual' && (
-                    <button onClick={() => remove(r)} className="text-xs font-semibold hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
+                    <button onClick={() => remove(r)} className="m-act hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
                   )}
                 </td>
               </tr>

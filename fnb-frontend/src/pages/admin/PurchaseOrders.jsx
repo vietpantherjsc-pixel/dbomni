@@ -149,17 +149,17 @@ export default function PurchaseOrders() {
                                         <td className="px-2 py-2.5">{r.branch?.name || '—'}</td>
                                         <td className="px-2 py-2.5 text-center">{r.items_count}</td>
                                         <td className="px-2 py-2.5">
-                                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${STATUS[r.status]?.cls}`}>{STATUS[r.status]?.label}</span>
+                                            <span className={`px-2 py-0.5 rounded-[2px] text-[11px] font-medium ${STATUS[r.status]?.cls}`}>{STATUS[r.status]?.label}</span>
                                         </td>
                                         <td className="px-2 py-2.5">{r.creator_name || '—'}</td>
                                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                                            <button onClick={() => openDetail(r.id)} className="text-[#24305E] text-[12px] font-medium mr-3">Xem</button>
+                                            <button onClick={() => openDetail(r.id)} className="m-act text-[#24305E] mr-1">Xem</button>
                                             {(r.status === 'ordered' || r.status === 'received') && (
                                                 <button onClick={async () => { const res = await axios.get(`${API}/purchase-orders/${r.id}`); exportPurchaseOrderImage(res.data?.data); }}
-                                                    className="text-[#24305E] text-[12px] font-medium mr-3">Xuất ảnh</button>
+                                                    className="m-act text-[#24305E] mr-1">Xuất ảnh</button>
                                             )}
                                             {(r.status === 'draft' || r.status === 'ordered') && (
-                                                <button onClick={() => cancelPo(r)} className="text-red-500 text-[12px]">Hủy</button>
+                                                <button onClick={() => cancelPo(r)} className="m-act text-red-500">Hủy</button>
                                             )}
                                         </td>
                                     </tr>
@@ -175,9 +175,9 @@ export default function PurchaseOrders() {
                 )}
                 {lastPage > 1 && (
                     <div className="flex items-center gap-2 mt-3 text-[13px]">
-                        <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 border rounded disabled:opacity-40">‹ Trước</button>
+                        <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 border rounded disabled:opacity-40 min-h-[36px]">‹ Trước</button>
                         <span>Trang {page}/{lastPage}</span>
-                        <button disabled={page >= lastPage} onClick={() => setPage(page + 1)} className="px-3 py-1.5 border rounded disabled:opacity-40">Sau ›</button>
+                        <button disabled={page >= lastPage} onClick={() => setPage(page + 1)} className="px-3 py-1.5 border rounded disabled:opacity-40 min-h-[36px]">Sau ›</button>
                     </div>
                 )}
             </div>
@@ -322,7 +322,7 @@ function PoForm({ po, branches, materials, suppliers, defaultBranch, onClose, on
             <div className="bg-white rounded-t-2xl sm:rounded-2xl w-full max-w-[720px] max-h-[92vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
                 <div className="p-5 pb-3 shrink-0 flex items-center justify-between">
                     <h2 className="font-bold text-[16px]">{editing ? `Sửa phiếu đặt ${po.code}` : 'Tạo phiếu đặt hàng'}</h2>
-                    <button onClick={onClose} className="text-gray-400 text-xl leading-none">×</button>
+                    <button onClick={onClose} className="text-gray-400 text-xl leading-none inline-flex items-center justify-center min-w-[36px] min-h-[36px]">×</button>
                 </div>
                 <div className="flex-1 overflow-y-auto px-5 pb-4 space-y-3">
                     <div className="grid grid-cols-2 gap-3">
@@ -459,11 +459,11 @@ function PoDetail({ po, onClose, onEdit, onMarkOrdered, onCancel, onCreateReceip
                     <div>
                         <h2 className="font-bold text-[16px]">Phiếu đặt hàng {po.code}</h2>
                         <div className="text-[12.5px] text-gray-500 mt-0.5">
-                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${st?.cls}`}>{st?.label}</span>
+                            <span className={`px-2 py-0.5 rounded-[2px] text-[11px] font-medium ${st?.cls}`}>{st?.label}</span>
                             {' · '}Ngày đặt {fmtDate(po.order_date)} · {po.branch?.name}
                         </div>
                     </div>
-                    <button onClick={onClose} className="text-gray-400 text-xl leading-none">×</button>
+                    <button onClick={onClose} className="text-gray-400 text-xl leading-none inline-flex items-center justify-center min-w-[36px] min-h-[36px]">×</button>
                 </div>
                 <div className="flex-1 overflow-y-auto px-5 pb-4 space-y-3 text-[13px]">
                     <div className="grid grid-cols-2 gap-3">

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { api, fmt, getProfile, setProfile, getRef, setRef } from '../api';
+import { api, fmt, getProfile, setProfile, getRef, setRef, getAcqSource } from '../api';
 import { storage } from '../utils/storage';
 import SearchSelect from '../components/SearchSelect';
 import ZmIcon, { CouponIcon } from '../components/ZmIcon';
@@ -115,6 +115,8 @@ export default function Checkout() {
   // đóng cho gọn form; mở sẵn khi có mã mời gắn từ link để khách thấy mã.
   const [moreInfoOpen, setMoreInfoOpen] = useState(() => !!getRef());
   const [consentChecked, setConsentChecked] = useState(false);
+  const [marketingChecked, setMarketingChecked] = useState(false); // Đợt 3 NĐ13 ô B
+  const [policyVersion, setPolicyVersion] = useState(null);
   const [hasConsented, setHasConsented] = useState(null); // null = chưa rõ
   const [consentNeeded, setConsentNeeded] = useState(false);
   const [addrBook, setAddrBook] = useState([]);
@@ -311,12 +313,32 @@ export default function Checkout() {
         // NDAMaps mang place_id (chưa có tọa độ), item Nominatim mang
         // lat/lng như trước; chấp nhận cả đáp mảng cũ để khỏi gãy khi
         // backend chưa nạp gói lai.
-        const res = await api.geocodeSuggest(q, branch?.latitude, branch?.longitude, suggestSessionRef.current);
+        const res = await api.geocodeSuggest(q, branch?.latitude, branch?.longitude, suggestSessionRef.current, provName(), wardName());
         setSuggests(Array.isArray(res) ? res : (res?.items || []));
       } catch { setSuggests([]); }
       finally { setSuggestLoading(false); }
     }, 500);
   };
+
+  // Vá 2026-12-09: chạm ra ngoài ô địa chỉ là danh sách gợi ý đóng
+  // lại, giữ nguyên chữ đã gõ (trước đây treo tới khi bắt buộc chọn
+  // 1 gợi ý). Gợi ý nằm TRONG wrapper nên chạm vào gợi ý không đóng.
+  const streetWrapRef = useRef(null);
+  useEffect(() => {
+    if (!suggests.length && !suggestLoading) return undefined;
+    const close = (e) => {
+      if (streetWrapRef.current && !streetWrapRef.current.contains(e.target)) {
+        setSuggests([]);
+        setSuggestLoading(false);
+      }
+    };
+    document.addEventListener('touchstart', close, true);
+    document.addEventListener('mousedown', close, true);
+    return () => {
+      document.removeEventListener('touchstart', close, true);
+      document.removeEventListener('mousedown', close, true);
+    };
+  }, [suggests.length, suggestLoading]);
 
   const pickSuggest = async (s) => {
     // Gói 55 p3: giữ số nhà user đã gõ tay (VD "90 Tô Hiệu" → chọn gợi ý vẫn giữ "90")
@@ -552,6 +574,8 @@ export default function Checkout() {
         // Spec mật khẩu §7.3/§5.4: email tự nguyện + cờ đồng ý NĐ 13 ở đơn đầu.
         email: email.trim() || null,
         consent_agreed: !!consentChecked,
+        marketing_consent: !!marketingChecked,
+        policy_version: policyVersion || null,
         // Spec bỏ ghim (2026-11-12, mục 4): địa chỉ giao trên đơn = địa
         // chỉ chữ ghép từ 3 trường form (số nhà + đường, phường, tỉnh) —
         // đúng dòng điền sẵn của ô chi tiết cũ. KDS + chi tiết đơn Admin
@@ -593,6 +617,9 @@ export default function Checkout() {
         // Gói 64: không gửi yêu cầu VAT cho đơn online nữa (giữ null)
         note: note.trim() || null,
         referred_by: refCode.trim().toUpperCase() || null,
+        // Spec CP-11 (2026-11-25): nguồn ngoại tuyến (kho zm_acq) — server
+        // chỉ ghi bù vào hồ sơ ở đơn đầu khi cột đang trống (write-once).
+        acq_source: getAcqSource() || null,
         items: cart.map((l) => ({
           product_id: l.product.id,
           product_option_id: l.optionId || null,
@@ -627,8 +654,6 @@ export default function Checkout() {
       else if (order?.customer_id) prof.customer_id = order.customer_id;
       if (order?.customer?.member_code) prof.member_code = order.customer.member_code;
       setProfile(prof);
-      // Audit UX 2026-10-21 (hạng 11): lưu mã đơn gần nhất để trang Theo dõi hiện sẵn
-      try { storage.set('zm_last_order', order.code); } catch { /* bỏ qua */ }
       if (type === 'delivery' && customerId && saveAddr && !addrId) {
         api.saveAddress({
           customer_id: customerId, phone: formatPhone(phone), member_code: getProfile()?.member_code || '',
@@ -672,7 +697,6 @@ export default function Checkout() {
       // (lỗi gắn chỉ cảnh báo, không chặn khách). Trạng thái đơn thật do
       // server quyết qua notify/đối soát — kết quả client chỉ để hiển thị.
       let sdkFailed = false;
-      let sdkErrDetail = ''; // Mục 2 gói vá sau vòng S: chi tiết lỗi gốc (chặng/name/message) nối vào banner
       if (sdkParams) {
         try {
           const sdkRes = await openCheckout(sdkParams);
@@ -680,9 +704,11 @@ export default function Checkout() {
             api.linkSdkOrder(order.code, sdkRes.orderId).catch((e) => console.warn('Gắn mã đơn SDK lỗi:', e));
           }
         } catch (sdkErr) {
+          // Chi tiết SDK chỉ nằm ở log chẩn đoán (console.warn này +
+          // trong checkoutSdk) — không giữ biến chi tiết để nối vào
+          // banner phía khách (lệ cấm hiện chữ code ở frontend).
           console.warn('Không mở được Checkout SDK:', sdkErr);
           sdkFailed = true;
-          sdkErrDetail = sdkErr?.message || '';
         }
       }
 
@@ -691,7 +717,7 @@ export default function Checkout() {
         // được → báo rõ tại trang, đơn GIỮ pending_payment chờ "Thanh
         // toán tiếp" trong mục Đơn hàng; dừng ít giây cho khách đọc rồi
         // BANK → màn trạng thái /pay-wait, COD → trang theo dõi đơn.
-        setFormErr('Không mở được trang thanh toán của Zalo. Đơn của bạn đã được lưu — bạn có thể thanh toán tiếp trong mục Đơn hàng.' + (sdkErrDetail ? ` [${sdkErrDetail}]` : ''));
+        setFormErr('Không mở được trang thanh toán của Zalo. Đơn của bạn đã được lưu — bạn có thể thanh toán tiếp trong mục Đơn hàng.');
         setTimeout(() => {
           clearCart(); // Mục 1: rời trang mới xóa giỏ (sau khi khách đã đọc banner)
           if (bankTransfer) nav(`/pay-wait/${order.code}`, { state: { transfer: bankTransfer } });
@@ -783,21 +809,11 @@ export default function Checkout() {
                     <div className="zm-deliv-t">Thông tin nhận hàng</div>
                     <div className="zm-deliv-chg">Thay đổi</div>
                   </div>
-                  <div className="zm-deliv-mid">
-                    <div className="zm-deliv-uic"><ZmIcon name="user" size={20} /></div>
-                    <div style={{ flex: 1 }}>
-                      <div className="zm-deliv-nm">
-                        {name || 'Nhập tên'} · {phone ? phone : <span className="zm-miss">Nhập số điện thoại</span>}
-                      </div>
-                      <div className="zm-deliv-ad">
-                        {[street, wardName(), provName()].filter(Boolean).join(', ') || 'Nhập địa chỉ'}
-                      </div>
-                      {pointValid && km != null && (
-                        <div style={{ fontSize: 12, color: '#047857', marginTop: 2 }}>✓ Đã tính phí giao theo địa chỉ — cách quán ~{km}km</div>
-                      )}
-                    </div>
-                    <div className="zm-deliv-arr">›</div>
-                  </div>
+                  {/* Ngài phán 2026-12-08: bỏ hẳn khối tóm tắt "Nhập tên ·
+                      Nhập số điện thoại / Nhập địa chỉ" dưới card — trùng
+                      chức năng với card + các ô tên/SĐT ngay phía trên.
+                      Khối này chỉ HIỂN THỊ, không gánh ô nhập nào: tên/SĐT
+                      ở 2 ô phía trên card, địa chỉ trọn trong popup. */}
                 </div>
 
                 {/* Gói 55 p3: popup sửa thông tin nhận hàng */}
@@ -843,7 +859,7 @@ export default function Checkout() {
       />
     </div>
   </div>
-  <div className="zm-field" style={{ position: 'relative' }}>
+  <div className="zm-field" style={{ position: 'relative' }} ref={streetWrapRef}>
     <label>Số nhà, tên đường *</label>
     <input
       value={street}
@@ -862,7 +878,7 @@ export default function Checkout() {
           <div
             key={i}
             onClick={() => pickSuggest(s)}
-            style={{ padding: '10px 12px', fontSize: 13, borderBottom: '1px solid #f5f5f5', cursor: 'pointer' }}
+            style={{ padding: '10px 12px', fontSize: 13, borderBottom: '1px solid #f5f5f5', cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
           >
             <div style={{ fontWeight: 600 }}>{s.short}</div>
             <div style={{ color: '#888', fontSize: 12, marginTop: 2 }}>{s.label}</div>
@@ -893,7 +909,7 @@ export default function Checkout() {
       <input type="checkbox" checked={saveAddr} onChange={(e) => setSaveAddr(e.target.checked)} style={{ width: 18, height: 18 }} />
       Lưu địa chỉ này vào sổ địa chỉ
       {saveAddr && (
-        <select value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} style={{ marginLeft: 4, padding: '4px 8px', borderRadius: 8, border: '1px solid #e0e0e0' }}>
+        <select value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} style={{ marginLeft: 4, padding: '4px 8px', borderRadius: 8, border: '1px solid #e0e0e0', minHeight: 44, maxWidth: '100%' }}>
           <option>Nhà</option><option>Công ty</option><option>Khác</option>
         </select>
       )}
@@ -950,7 +966,7 @@ export default function Checkout() {
                 nút đặt đơn khóa (cổng cứng ở server, xem place()). */}
             {consentNeeded && (
               <div style={{ margin: '4px 0 8px' }}>
-                <ConsentCheck checked={consentChecked} onChange={setConsentChecked} />
+                <ConsentCheck checked={consentChecked} onChange={setConsentChecked} marketingChecked={marketingChecked} onMarketingChange={setMarketingChecked} onPolicyVersion={setPolicyVersion} />
               </div>
             )}
             {type === 'delivery' && (

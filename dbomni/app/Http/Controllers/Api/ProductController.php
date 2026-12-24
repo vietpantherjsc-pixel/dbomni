@@ -65,7 +65,7 @@ class ProductController extends Controller
             'option_group_ids.*' => 'exists:option_groups,id',
             'prices' => 'nullable|array',
             'prices.*.price_list_id' => 'required|exists:price_lists,id',
-            'prices.*.price' => 'required|numeric|min:0',
+            'prices.*.price' => 'nullable|numeric|min:0', // Mục 1 gói kênh bán: giá rỗng = giữ giá cũ (dòng đã có) / bỏ qua (dòng chưa có + tắt)
             'prices.*.is_active' => 'boolean',
             // Spec kênh bán hàng (2026-10-19): giá chung theo phân loại kênh
             'category_prices' => 'nullable|array',
@@ -142,7 +142,7 @@ class ProductController extends Controller
             'option_group_ids.*' => 'exists:option_groups,id',
             'prices' => 'nullable|array',
             'prices.*.price_list_id' => 'required|exists:price_lists,id',
-            'prices.*.price' => 'required|numeric|min:0',
+            'prices.*.price' => 'nullable|numeric|min:0', // Mục 1 gói kênh bán: giá rỗng = giữ giá cũ (dòng đã có) / bỏ qua (dòng chưa có + tắt)
             'prices.*.is_active' => 'boolean',
             // Spec kênh bán hàng (2026-10-19): giá chung theo phân loại kênh
             'category_prices' => 'nullable|array',
@@ -220,6 +220,163 @@ class ProductController extends Controller
     // - set_visibility {visible: bool} -> is_active
     // - delete -> xóa (giống single destroy)
     // =====================================================================
+    // Gói thiết lập kênh bán — Mục 3 (2026-12-09): xem trước "Món sẽ
+    // hiện" tính bằng ĐÚNG engine bán hàng (Product::priceFor) trên giá
+    // trị ĐANG SỬA trong form (chưa lưu): dựng món tạm với quan hệ giá
+    // lấy từ payload form; dữ kiện thuộc DB (thực đơn đang bật chứa
+    // món · CN đang ẩn món) lấy từ server theo product_id.
+    public function visibilityPreview(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'product_id' => 'nullable|integer|exists:products,id',
+            'base_price' => 'nullable|numeric|min:0',
+            'price_on_demand' => 'nullable|boolean',
+            'is_active' => 'nullable|boolean',
+            'sell_on_pos' => 'nullable|boolean',
+            'sell_on_zalo' => 'nullable|boolean',
+            'prices' => 'nullable|array',
+            'prices.*.price_list_id' => 'required|exists:price_lists,id',
+            'prices.*.price' => 'nullable|numeric|min:0',
+            'prices.*.is_active' => 'nullable|boolean',
+            'category_prices' => 'nullable|array',
+            'category_prices.*.category' => 'required|in:store,online,partner',
+            'category_prices.*.price' => 'nullable|numeric|min:0',
+        ]);
+
+        $product = new Product();
+        $product->base_price = (float) ($validated['base_price'] ?? 0);
+        $product->price_on_demand = (bool) ($validated['price_on_demand'] ?? false);
+        $product->is_active = (bool) ($validated['is_active'] ?? true);
+        $product->sell_on_pos = (bool) ($validated['sell_on_pos'] ?? true);
+        $product->sell_on_zalo = (bool) ($validated['sell_on_zalo'] ?? true);
+
+        $priceLists = PriceList::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
+        $byId = $priceLists->keyBy('id');
+        $priceRows = collect();
+        foreach ($validated['prices'] ?? [] as $row) {
+            $pl = $byId->get($row['price_list_id']);
+            if (!$pl) {
+                continue;
+            }
+            $pp = new ProductPrice();
+            $pp->price_list_id = $pl->id;
+            $pp->price = $row['price'] ?? null;
+            $pp->is_active = (bool) ($row['is_active'] ?? false);
+            $pp->setRelation('priceList', $pl);
+            $priceRows->push($pp);
+        }
+        $product->setRelation('prices', $priceRows);
+        $catRows = collect();
+        foreach ($validated['category_prices'] ?? [] as $row) {
+            if (($row['price'] ?? null) === null || (float) $row['price'] <= 0) {
+                continue;
+            }
+            $cp = new ProductCategoryPrice();
+            $cp->category = $row['category'];
+            $cp->price = $row['price'];
+            $cp->is_active = true;
+            $catRows->push($cp);
+        }
+        $product->setRelation('categoryPrices', $catRows);
+
+        $menuNames = [];
+        $hiddenBranchNames = [];
+        if (!empty($validated['product_id'])) {
+            $src = Product::with(['menus' => fn ($q) => $q->where('menus.is_active', true)])
+                ->find($validated['product_id']);
+            if ($src) {
+                $menuNames = $src->menus->pluck('name')->all();
+                $hiddenBranchNames = \App\Models\Branch::whereIn('id',
+                    \App\Models\BranchProductHidden::where('product_id', $src->id)->pluck('branch_id')
+                )->pluck('name')->all();
+            }
+        }
+        $inMenu = !empty($menuNames);
+
+        $sourceOf = function (string $code) use ($product) {
+            $row = $product->prices->first(fn ($p) => ($p->priceList->code ?? null) === $code && !empty($p->is_active));
+            if ($row && (float) $row->price > 0) {
+                return 'Giá riêng kênh';
+            }
+            $cat = PriceList::categoryOf($code);
+            if ($cat && $product->categoryPriceFor($cat) > 0) {
+                return 'Giá phân loại';
+            }
+            if (!empty($product->price_on_demand)) {
+                return 'Nhập giá tay';
+            }
+            return 'Giá gốc';
+        };
+        $channelRowOff = function (string $code) use ($product) {
+            $row = $product->prices->first(fn ($p) => ($p->priceList->code ?? null) === $code);
+            return $row && empty($row->is_active);
+        };
+
+        $surfaces = [];
+        $posZero = [];
+        foreach ($priceLists as $pl) {
+            if ($pl->code === 'online') {
+                continue; // kênh online trình bày ở dòng Mini App riêng
+            }
+            $price = $product->priceFor($pl->code);
+            $visible = $product->is_active && $inMenu && $product->sell_on_pos;
+            $reason = null;
+            if (!$product->is_active) {
+                $reason = 'Món đang tắt "Kích hoạt bán"';
+            } elseif (!$inMenu) {
+                $reason = 'Chưa thuộc thực đơn nào';
+            } elseif (!$product->sell_on_pos) {
+                $reason = 'Đang tắt "Hiển thị trên POS"';
+            }
+            if ($visible && $price <= 0 && !$product->price_on_demand) {
+                $posZero[] = $pl->name;
+            }
+            $surfaces[] = [
+                'key' => 'pos:' . $pl->code,
+                'label' => 'POS · ' . $pl->name,
+                'visible' => $visible,
+                'price' => $price,
+                'source' => $sourceOf($pl->code),
+                'reason' => $reason,
+                'note' => $channelRowOff($pl->code) ? 'Kênh đang tắt — đang dùng giá dự phòng' : null,
+            ];
+        }
+        $onlinePrice = $product->priceFor('online');
+        $appVisible = $product->is_active && $inMenu && $product->sell_on_zalo
+            && !$product->price_on_demand && $onlinePrice > 0;
+        $appReason = null;
+        if (!$product->is_active) {
+            $appReason = 'Món đang tắt "Kích hoạt bán"';
+        } elseif (!$inMenu) {
+            $appReason = 'Chưa thuộc thực đơn nào';
+        } elseif (!$product->sell_on_zalo) {
+            $appReason = 'Đang tắt "Hiển thị trên Zalo Mini App"';
+        } elseif ($product->price_on_demand) {
+            $appReason = 'Món nhập giá tay — không bán trên Mini App';
+        } elseif ($onlinePrice <= 0) {
+            $appReason = 'Không có giá bán online';
+        }
+        $surfaces[] = [
+            'key' => 'miniapp',
+            'label' => 'Zalo Mini App',
+            'visible' => $appVisible,
+            'price' => $onlinePrice,
+            'source' => $sourceOf('online'),
+            'reason' => $appReason,
+            'note' => $channelRowOff('online') ? 'Kênh online đang tắt — đang dùng giá dự phòng' : null,
+        ];
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'surfaces' => $surfaces,
+                'pos_zero_channels' => $posZero,
+                'menus' => $menuNames,
+                'hidden_branches' => $hiddenBranchNames,
+            ],
+        ]);
+    }
+
     public function bulkAction(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -245,9 +402,15 @@ class ProductController extends Controller
                 }
                 case 'set_channels': {
                     $channels = $params['channels'] ?? [];
-                    if (!is_array($channels) || empty($channels)) {
-                        throw new \Exception('Thiếu params.channels {<mã kênh>: true/false}.');
+                    // Gói thiết lập kênh bán — Mục 4.1 (2026-12-09): panel
+                    // mới có thể chỉ đặt 2 cờ hiển thị (sell_flags) mà
+                    // không đổi kênh nào — tham số cộng thêm tùy chọn,
+                    // hợp đồng channels hiện hữu giữ nguyên.
+                    $sellFlags = $params['sell_flags'] ?? [];
+                    if ((!is_array($channels) || empty($channels)) && (!is_array($sellFlags) || empty($sellFlags))) {
+                        throw new \App\Exceptions\ClientErrorException('channel_selection_missing', 'Chưa chọn kênh bán nào để cập nhật. Vui lòng chọn ít nhất một kênh rồi thử lại.', 422);
                     }
+                    $channels = is_array($channels) ? $channels : [];
                     $priceLists = PriceList::all()->keyBy('code');
                     // Spec kênh bán hàng (2026-10-19): map mã cũ pos/zalo sang mã chuẩn (1 phiên bản, có log deprecated)
                     $compat = ['pos' => 'nha_hang', 'zalo' => 'online'];
@@ -268,7 +431,7 @@ class ProductController extends Controller
                                 $code = $compat[$lc];
                             }
                             $pl = $priceLists->get($code);
-                            if (!$pl) throw new \Exception("Kênh không tồn tại: {$code}.");
+                            if (!$pl) throw new \App\Exceptions\ClientErrorException('channel_not_found', 'Kênh bán được chọn không còn tồn tại. Vui lòng tải lại trang và thử lại.', 422);
                             $row = ProductPrice::firstOrNew([
                                 'product_id' => $id, 'price_list_id' => $pl->id,
                             ]);
@@ -278,6 +441,17 @@ class ProductController extends Controller
                         }
                         if ($sellAttrs) $product->update($sellAttrs);
                         $done++;
+                    }
+                    if (is_array($sellFlags) && !empty($sellFlags)) {
+                        $flagAttrs = [];
+                        foreach (['sell_on_pos', 'sell_on_zalo'] as $flag) {
+                            if (array_key_exists($flag, $sellFlags)) {
+                                $flagAttrs[$flag] = (bool) $sellFlags[$flag];
+                            }
+                        }
+                        if ($flagAttrs) {
+                            Product::whereIn('id', $ids)->update($flagAttrs);
+                        }
                     }
                     break;
                 }
@@ -357,7 +531,8 @@ class ProductController extends Controller
         foreach (array_unique($allCodes) as $code) {
             if (!$priceLists->has($code)) {
                 return response()->json([
-                    'success' => false, 'message' => "Kênh không tồn tại: {$code}.",
+                    'success' => false, 'code' => 'channel_not_found', 'error' => 'channel_not_found',
+                    'message' => 'Kênh bán được chọn không còn tồn tại. Vui lòng tải lại trang và thử lại.',
                 ], 422);
             }
         }
@@ -408,18 +583,59 @@ class ProductController extends Controller
             ->where('product_id', $product->id)
             ->whereNotNull('product_option_id')
             ->get();
+        // Vá hiển thị định lượng chung (2026-12-08, §NW): dòng CHUNG (bao bì)
+        // của các tùy chọn thuộc nhóm THEO MÓN của món này — trả ở trường
+        // RIÊNG shared_option_recipes để form chỉ XEM, tuyệt đối không trộn
+        // vào option_recipes (đường lưu món không bao giờ chạm dòng chung).
+        $sharedOptionIds = $product->optionGroups
+            ->where('quantity_mode', 'per_product')
+            ->flatMap(fn($g) => $g->options->pluck('id'));
+        $product->shared_option_recipes = Recipe::with('material')
+            ->whereNull('product_id')
+            ->whereIn('product_option_id', $sharedOptionIds)
+            ->get();
         $product->cost_price = $this->calcCost($product);
+        // Gói thiết lập kênh bán — Mục 4.2 (2026-12-09): ngữ cảnh trang
+        // món — thực đơn đang thuộc + chi nhánh đang ẩn (chỉ đọc, cho
+        // chip ở tab Thông tin).
+        $product->menus = $product->menus()->get(['menus.id', 'menus.name', 'menus.is_active'])
+            ->map(fn ($m) => ['id' => $m->id, 'name' => $m->name, 'is_active' => (bool) $m->is_active])->all();
+        $product->hidden_branches = \App\Models\Branch::whereIn('id',
+            \App\Models\BranchProductHidden::where('product_id', $product->id)->pluck('branch_id')
+        )->get(['id', 'name'])->map(fn ($b) => ['id' => $b->id, 'name' => $b->name])->all();
         return $product;
     }
 
     private function syncPrices(Product $product, array $prices): void
     {
-        // Gói 55 p11ac: upsert giữ lại dòng giá cũ (không xóa), tránh mất dữ liệu đã nhập
+        // Gói thiết lập kênh bán — Mục 1 (2026-12-09): đường lưu ghi THẬT
+        // trạng thái bật/tắt kênh (trước đây form chỉ gửi dòng đang bật
+        // nên tắt kênh không xuống được DB). Luật khóa theo spec:
+        // - Dòng ĐÃ có trong DB → cập nhật is_active theo payload; price
+        //   chỉ cập nhật khi payload có giá (rỗng = giữ giá cũ — tắt
+        //   kênh KHÔNG xóa giá đã nhập, bật lại còn nguyên như p11ac).
+        // - Dòng CHƯA có + bật + có giá → tạo mới.
+        // - Dòng CHƯA có + tắt → bỏ qua (không tạo dòng tắt rỗng).
         foreach ($prices as $p) {
-            ProductPrice::updateOrCreate(
-                ['product_id' => $product->id, 'price_list_id' => $p['price_list_id']],
-                ['price' => $p['price'], 'is_active' => $p['is_active'] ?? true]
-            );
+            $existing = ProductPrice::where('product_id', $product->id)
+                ->where('price_list_id', $p['price_list_id'])
+                ->first();
+            $isActive = (bool) ($p['is_active'] ?? true);
+            $hasPrice = isset($p['price']) && $p['price'] !== '' && $p['price'] !== null;
+            if ($existing) {
+                $existing->is_active = $isActive;
+                if ($hasPrice) {
+                    $existing->price = $p['price'];
+                }
+                $existing->save();
+            } elseif ($isActive && $hasPrice) {
+                ProductPrice::create([
+                    'product_id' => $product->id,
+                    'price_list_id' => $p['price_list_id'],
+                    'price' => $p['price'],
+                    'is_active' => true,
+                ]);
+            }
         }
     }
 

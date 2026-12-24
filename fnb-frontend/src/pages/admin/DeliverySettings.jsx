@@ -71,9 +71,9 @@ const DeliverySettings = ({ onDirty, onSaved } = {}) => {
     const toggle = (k) => (
         <button
             onClick={() => set(k, !form[k])}
-            className={`w-11 h-6 rounded-full transition ${form[k] ? 'bg-emerald-500' : 'bg-gray-300'}`}
+            className={`w-12 h-[26px] shrink-0 rounded-full transition ${form[k] ? 'bg-emerald-500' : 'bg-gray-300'}`}
         >
-            <span className={`block w-5 h-5 bg-white rounded-full shadow transition ${form[k] ? 'translate-x-5' : 'translate-x-0.5'} mt-0.5`} />
+            <span className={`block w-5 h-5 bg-white rounded-full shadow transition ${form[k] ? 'translate-x-[25px]' : 'translate-x-[3px]'} mt-[3px]`} />
         </button>
     );
 
@@ -93,7 +93,7 @@ const DeliverySettings = ({ onDirty, onSaved } = {}) => {
         <div>
             {/* Gói 61b: cảnh báo đỏ khi chưa cấu hình webhook secret */}
             {cfg?.webhook_secrets && Object.entries(cfg.webhook_secrets).some(([, ok]) => !ok) && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 12px', marginBottom: 12, fontSize: 13, color: '#991b1b' }}>
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 2, padding: '10px 12px', marginBottom: 12, fontSize: 13, color: '#991b1b' }}>
                     ⚠️ <b>Chưa cấu hình webhook secret</b> cho: {Object.entries(cfg.webhook_secrets).filter(([, ok]) => !ok).map(([code]) => code === 'ahamove' ? 'AhaMove' : 'Lalamove').join(', ')}.
                     Webhook sẽ bị từ chối cho đến khi thêm <code>AHAMOVE_WEBHOOK_SECRET</code> / <code>LALAMOVE_WEBHOOK_SECRET</code> vào file .env của backend.
                 </div>

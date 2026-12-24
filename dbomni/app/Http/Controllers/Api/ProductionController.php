@@ -197,7 +197,7 @@ class ProductionController extends Controller
 
                 $recipes = ProductionRecipe::where('material_id', $material->id)->get();
                 if ($recipes->isEmpty()) {
-                    throw new Exception("Chưa có định mức chế biến cho {$material->name}.");
+                    throw new \App\Exceptions\ClientErrorException('production_no_recipe', "Chưa có định mức chế biến cho {$material->name}.");
                 }
 
                 // Gói chế biến theo mẻ (2026-11-11): có batches thì sản lượng
@@ -207,7 +207,7 @@ class ProductionController extends Controller
                 if ($batchCount !== null) {
                     foreach ($recipes as $r) {
                         if ((float) ($r->batch_output_qty ?? 0) <= 0) {
-                            throw new Exception("{$material->name} chưa cấu hình sản lượng mỗi mẻ. Vui lòng bổ sung ở tab Định mức trước khi chế biến theo mẻ.");
+                            throw new \App\Exceptions\ClientErrorException('production_batch_output_missing', "{$material->name} chưa cấu hình sản lượng mỗi mẻ. Vui lòng bổ sung ở tab Định mức trước khi chế biến theo mẻ.");
                         }
                     }
                     $qty = $batchCount * (float) $recipes->first()->batch_output_qty;
@@ -244,7 +244,7 @@ class ProductionController extends Controller
                     ? (float) \App\Models\StockMovement::whereIn('id', $movementIds)->sum(\Illuminate\Support\Facades\DB::raw('quantity * unit_cost'))
                     : 0;
                 $btpUnitCost = $qty > 0 ? $inputCost / $qty : 0;
-                $inventoryService->addStock($validated['branch_id'], $material->id, $qty, null, null, $btpUnitCost);
+                $outBatch = $inventoryService->addStock($validated['branch_id'], $material->id, $qty, null, null, $btpUnitCost);
 
                 // 4. Lưu phiếu
                 $production = Production::create([
@@ -266,6 +266,19 @@ class ProductionController extends Controller
                 if (!empty($movementIds)) {
                     \App\Models\StockMovement::whereIn('id', $movementIds)->update(['reference_id' => $production->id]);
                 }
+                // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục
+                // 1.5): phía thành phẩm ra lò ghi 1 dòng nhập (âm = tăng tồn)
+                // gắn thẳng id phiếu chế biến vừa tạo.
+                \App\Models\StockMovement::create([
+                    'branch_id' => (int) $validated['branch_id'],
+                    'material_id' => $material->id,
+                    'batch_id' => $outBatch->id,
+                    'quantity' => -$qty,
+                    'unit_cost' => $btpUnitCost,
+                    'reference_type' => 'production',
+                    'reference_id' => $production->id,
+                    'note' => 'Chế biến ' . $material->name,
+                ]);
 
                 return $production->load(['material', 'items.material']);
             });
@@ -295,11 +308,10 @@ class ProductionController extends Controller
                 'trace' => $e->getTraceAsString(),
                 'input' => $request->only(['branch_id', 'material_id', 'quantity', 'batches']),
             ]);
-            // Gói SEC2: không lộ message SQL thô ra client
-            $message = $e instanceof \Illuminate\Database\QueryException
-                ? 'Có lỗi xảy ra. Vui lòng thử lại.'
-                : $e->getMessage();
-            return response()->json(['success' => false, 'message' => $message], 400);
+            // Rà soát toàn diện 2026-12-10 (Đợt 1): đi qua điểm trả lỗi
+            // thống nhất — mã lỗi + câu tiếng Việt, sàng message nội bộ
+            // (trước đây exception ngoài QueryException lộ message gốc).
+            return $this->clientErrorResponse($e, 400);
         }
     }
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, fmt, getProfile, profileIdentity, miniAppLink } from '../api';
+import { api, fmt, getProfile, profileIdentity, miniAppLink, getSession, autoLoginWithZalo } from '../api';
 import { TabBar } from './Home';
 
 // SPEC-02: Trang "Mời bạn nhận ưu đãi" (L13).
@@ -12,18 +12,21 @@ export default function Invite() {
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState(false); // UX 2026-10-26 (🟠4): lỗi tải hiện rõ + Thử lại, không để khung trống chết
-  const profile = getProfile();
-  const customerId = profile?.customer_id;
-
-  const load = () => {
-    if (!customerId) { setLoading(false); return; }
-    setLoading(true); setLoadErr(false);
-    api.myReferral(profileIdentity(profile))
-      .then(setInfo)
-      .catch(() => setLoadErr(true))
-      .finally(() => setLoading(false));
+  // Vá 22/12/2026: mã mời gắn với PHIÊN đăng nhập, không phải hồ sơ lưu
+  // máy (hồ sơ cũ không kèm phiên từng làm endpoint trả 401 và màn hiện
+  // "Không tải được mã mời"). Thiếu phiên thì thử đăng nhập tự động bằng
+  // access token trước; vẫn chưa có phiên mới mời đăng ký thành viên.
+  const [needLogin, setNeedLogin] = useState(false);
+  const load = async () => {
+    setLoading(true); setLoadErr(false); setNeedLogin(false);
+    try {
+      if (!getSession()?.token) await autoLoginWithZalo();
+      if (!getSession()?.token) { setNeedLogin(true); return; }
+      setInfo(await api.myReferral(profileIdentity(getProfile())));
+    } catch { setLoadErr(true); }
+    finally { setLoading(false); }
   };
-  useEffect(load, [customerId]);
+  useEffect(() => { load(); }, []);
 
   const promo = info?.promo || null;
 
@@ -32,10 +35,8 @@ export default function Invite() {
     // Deep-link Mini App chính thức (gói Đón Bình Minh): bạn mới bấm link là
     // mã tự gắn — text vẫn kèm mã dạng chữ làm đường dự phòng nhập tay.
     const link = miniAppLink(info.referral_code);
-    const pct = promo?.discount_percent;
-    const giftClause = promo?.first_order_gift_active ? 'bạn được tặng 1 cốc 0đ, còn ' : '';
-    const couponClause = pct ? `coupon giảm ${pct}%` : 'coupon ưu đãi';
-    const text = `Trà sữa/matcha ở Daybreak ngon nè, mình hay đặt qua app của quán. Bấm link này mở app đặt đơn đầu tiên nha — ${giftClause}cả hai đứa mình cùng có ${couponClause} cho lần sau. Mã của mình là ${info.referral_code} nếu app hỏi nhé.`;
+    // Tin chia sẻ (chốt 22/12/2026): ghi rõ cả hai Mua 1 tặng 1.
+    const text = `Trà sữa/matcha ở Daybreak ngon nè, mình hay đặt qua app của quán. Bấm link này mở app đặt đơn đầu tiên nha — bạn nhận coupon Mua 1 tặng 1 cho đơn đầu, mình cũng nhận coupon Mua 1 tặng 1 khi bạn hoàn thành đơn đầu. Mã của mình là ${info.referral_code} nếu app hỏi nhé.`;
     // Ưu tiên kênh chia sẻ của Zalo (openShareSheet qua zmp-sdk); không hỗ
     // trợ thì rơi về navigator.share / sao chép link như trước.
     try {
@@ -51,12 +52,15 @@ export default function Invite() {
     }
   };
 
-  if (!customerId) {
+  if (needLogin) {
     return (
       <div className="zm-page">
         <div className="zm-header"><button className="zm-back" onClick={() => nav(-1)}>←</button><h1>Rủ Bạn Đón Bình Minh</h1></div>
-        <div style={{ padding: 24, textAlign: 'center', color: '#888' }}>
-          Vui lòng vào Tài khoản để liên kết số điện thoại trước.
+        <div style={{ padding: 24, textAlign: 'center', color: '#555', lineHeight: 1.6 }}>
+          Đăng ký thành viên để nhận mã mời của riêng bạn — bạn nhận coupon Mua 1 tặng 1 đơn đầu, bạn cũng vậy khi hoàn thành đơn đầu.
+          <button onClick={() => nav('/account')} style={{ display: 'block', width: '100%', minHeight: 48, marginTop: 16, background: '#F5A623', color: '#3a2a00', border: 'none', borderRadius: 12, fontWeight: 800, fontSize: 15 }}>
+            Đăng ký thành viên
+          </button>
         </div>
         <TabBar />
       </div>
@@ -67,19 +71,19 @@ export default function Invite() {
   const minTxt = promo ? `${fmt(promo.min_order)}đ` : 'mức tối thiểu của chương trình';
   const faqs = [
     ['Khi nào tôi nhận được coupon?',
-      'Ngay khi đơn đầu tiên của bạn bạn hoàn tất thanh toán. Coupon nằm trong mục "Ví ưu đãi".'],
-    ['Bạn tôi phải làm gì?',
-      `Bấm vào link mình chia sẻ để mở app là mã tự gắn sẵn; hoặc mở Mini App Daybreak và nhập mã của bạn ở bước thanh toán (ô "Mã người giới thiệu"). Sau đó đặt đơn đầu tiên từ ${minTxt} và thanh toán thành công.`],
+      'Bạn mới nhận coupon Mua 1 tặng 1 trong Ví ưu đãi để dùng ngay ở đơn đầu tiên. Người mời nhận coupon Mua 1 tặng 1 ngay khi bạn hoàn thành đơn đầu tiên.'],
+    ['Bạn tôi nhận được gì, phải làm gì?',
+      `Bạn nhận coupon Mua 1 tặng 1 cho đơn đầu tiên (tặng chính món đang mua). Bấm vào link mình chia sẻ để mở app là mã tự gắn sẵn; hoặc mở Mini App Daybreak và nhập mã của bạn ở bước thanh toán (ô "Mã người giới thiệu"). Liên kết số điện thoại rồi đặt đơn đầu tiên từ ${minTxt} và thanh toán thành công.`],
     ['Tôi mời được tối đa bao nhiêu bạn?',
       promo
-        ? `Tối đa ${promo.max_per_customer} coupon từ chương trình này${promo.max_per_month > 0 ? `; mỗi tháng tối đa ${promo.max_per_month} coupon` : ''}.`
-        : 'Theo thể lệ chương trình đang áp dụng tại quán.'],
+        ? `Tối đa ${promo.max_per_customer} coupon Mua 1 tặng 1 từ chương trình này${promo.max_per_month > 0 ? `; mỗi tháng tối đa ${promo.max_per_month} coupon` : ''}. Mỗi khách mới chỉ nhận 1 coupon đơn đầu.`
+        : 'Theo thể lệ chương trình đang áp dụng tại quán. Mỗi khách mới chỉ nhận 1 coupon đơn đầu.'],
     ['Coupon dùng ở đâu, hạn bao lâu?',
       promo
-        ? `Chỉ áp dụng khi đặt qua Mini App Daybreak, trong ${promo.valid_days} ngày kể từ ngày nhận.`
-        : 'Chỉ áp dụng khi đặt qua Mini App Daybreak, hạn dùng ghi trên từng coupon trong Ví ưu đãi.'],
+        ? `Chỉ áp dụng khi đặt qua Mini App Daybreak, trong ${promo.valid_days} ngày kể từ ngày nhận — hạn cụ thể ghi trên coupon trong Ví ưu đãi. Mỗi đơn tối đa 1 coupon, không cộng dồn với ưu đãi khác.`
+        : 'Chỉ áp dụng khi đặt qua Mini App Daybreak, hạn dùng ghi trên từng coupon trong Ví ưu đãi. Mỗi đơn tối đa 1 coupon, không cộng dồn với ưu đãi khác.'],
     ['Tôi mời bạn nhưng chưa thấy coupon?',
-      `Kiểm tra bạn ấy đã thanh toán thành công đơn đầu từ ${minTxt} chưa; nếu rồi mà chưa có, nhắn OA Daybreak để được hỗ trợ — cùng các Bạn Bình Minh khác trong cộng đồng nhé.`],
+      `Kiểm tra bạn ấy đã hoàn thành đơn đầu từ ${minTxt} chưa; nếu rồi mà chưa có, nhắn OA Daybreak để được hỗ trợ — cùng các Bạn Bình Minh khác trong cộng đồng nhé.`],
   ];
 
   return (
@@ -96,16 +100,14 @@ export default function Invite() {
           <div style={{ fontSize: 13, opacity: 0.85, marginTop: 6, lineHeight: 1.5 }}>
             {promo ? (
               <>
-                Chia sẻ mã của bạn cho bạn bè. Khi bạn ấy đặt đơn đầu tiên từ {fmt(promo.min_order)}đ,{' '}
-                <b>cả hai cùng nhận coupon giảm {promo.discount_percent}%</b>
-                {promo.max_discount_amount ? <> (tối đa {fmt(promo.max_discount_amount)}đ)</> : null}
-                {' '}cho lần ghé tiếp theo.
-                {promo.first_order_gift_active && (
-                  <><br />Bạn mới còn được tặng ngay <b>1 cốc chào mừng 0đ</b> ở đơn đầu tiên.</>
-                )}
+                Bạn nhận <b>coupon Mua 1 tặng 1</b> cho đơn đầu tiên — tặng chính món đang mua.
+                Khi bạn hoàn thành đơn đầu tiên từ {fmt(promo.min_order)}đ,{' '}
+                <b>người mời cũng nhận coupon Mua 1 tặng 1</b>.
+                <br />Mỗi đơn tối đa 1 coupon, không cộng dồn với ưu đãi khác.
+                Mỗi khách mới chỉ nhận 1 coupon đơn đầu. Hạn dùng ghi trên coupon trong Ví ưu đãi.
               </>
             ) : (
-              <>Chia sẻ mã của bạn cho bạn bè. Khi bạn ấy đặt đơn đầu tiên và thanh toán thành công, cả hai cùng nhận coupon ưu đãi cho lần ghé tiếp theo.</>
+              <>Bạn nhận coupon Mua 1 tặng 1 cho đơn đầu tiên. Khi bạn hoàn thành đơn đầu, người mời cũng nhận coupon Mua 1 tặng 1. Mỗi đơn tối đa 1 coupon, không cộng dồn với ưu đãi khác.</>
             )}
           </div>
           {loading ? (

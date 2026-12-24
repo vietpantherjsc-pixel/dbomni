@@ -588,7 +588,7 @@ class ZaloPaymentService
      * 'custom-callback-payment'. Env ZALO_PAYMENT_UPDATE_STATUS_URL có
      * giá trị thì ghi đè toàn bộ URL (đường thoát khi Zalo đổi khuôn).
      * Body {appId, orderId, resultCode, mac}: resultCode là SỐ (1 thành
-     * công · 0 đã hoàn tiền · −1 thất bại); mac = HMAC-SHA256(privateKey,
+     * công · 2 đã hoàn tiền · −1 thất bại); mac = HMAC-SHA256(privateKey,
      * "appId={appId}&orderId={orderId}&resultCode={resultCode}&privateKey={privateKey}").
      * Phản hồi {err: 0} mới coi là báo thành công; khác → ghi log rõ.
      * Method này FAIL-SOFT tuyệt đối: không bao giờ ném lỗi ra ngoài.
@@ -599,7 +599,7 @@ class ZaloPaymentService
             // Ánh xạ từ vựng nội bộ → resultCode số theo hợp đồng Zalo.
             $resultCode = match ($sdkStatus) {
                 'paid', 'completed' => 1,
-                'refunded' => 0,
+                'refunded' => 2,
                 'failed', 'cancelled' => -1,
                 default => null,
             };
@@ -611,6 +611,15 @@ class ZaloPaymentService
             }
             if (empty($order->pay_sdk_order_id)) {
                 return null;
+            }
+            // Vá khẩn 21/12/2026 (Zalo từ chối xét duyệt — giao dịch treo
+            // "Đang chờ kết quả"): chống báo trùng — resultCode này đã báo
+            // thành công (err 0) trước đó thì coi như đã báo, không gọi lại.
+            // resultCode KHÁC (vd đã báo 1 rồi hoàn tiền 2, hoàn tác −1)
+            // vẫn gửi để Zalo nhận kết cục cuối thật.
+            if ($order->pay_sdk_reported_code !== null
+                && (int) $order->pay_sdk_reported_code === $resultCode) {
+                return ['err' => 0, 'already_reported' => true];
             }
             $privateKey = (string) config('services.zalo_payment.private_key');
             $appId = config('services.zalo_payment.app_id');
@@ -634,6 +643,12 @@ class ZaloPaymentService
             ]);
             $body = $res->json();
             if (is_array($body) && (int) ($body['err'] ?? -1) === 0) {
+                // Ghi vết đã báo để chống trùng + job đối soát biết đơn
+                // nào còn thiếu báo mà thử lại.
+                $order->forceFill([
+                    'pay_sdk_reported_code' => $resultCode,
+                    'pay_sdk_reported_at' => now(),
+                ])->saveQuietly();
                 Log::info('[ZaloPay] updateOrderStatus báo thành công', [
                     'order' => $order->code, 'status' => $sdkStatus, 'resultCode' => $resultCode, 'url' => $url,
                 ]);
@@ -673,6 +688,87 @@ class ZaloPaymentService
         };
         $base = rtrim((string) config('services.zalo_payment.api_base'), '/');
         return $base . '/api/transaction/' . $appId . '/' . $suffix;
+    }
+
+    /**
+     * Vá khẩn 21/12/2026: suy kết cục cuối của đơn SDK từ trạng thái nội
+     * bộ và báo ngược Zalo. Dùng cho các đường kết thúc đơn chưa nối điểm
+     * gọi riêng (khách tự hủy, hủy hàng loạt, giao thất bại) và cho job
+     * thử lại. Đơn chưa tới kết cục cuối → không báo gì.
+     * - Đã báo thành công (1) rồi hủy/hoàn tiền → 0
+     * - Đã hủy (chưa từng báo thành công) → −1. Lưu ý đường hủy phía nhân
+     *   viên ghi payment_status 'refunded' cho mọi đơn hủy kể cả chưa thu
+     *   tiền, nên không suy mã 0 từ riêng payment_status.
+     * - BANK đã thu tiền (paid) → 1
+     * - COD hoàn thành → 1
+     */
+    public function reportFinalOutcome(Order $order): ?array
+    {
+        if ($order->online_channel !== 'zalo' || empty($order->pay_sdk_order_id)
+            || !in_array($order->pay_channel, [self::CHANNEL_BANK, self::CHANNEL_COD], true)) {
+            return null;
+        }
+        $sdkStatus = match (true) {
+            $order->status === 'cancelled' && (int) $order->pay_sdk_reported_code === 1 => 'refunded',
+            $order->status === 'cancelled' => $order->pay_channel === self::CHANNEL_COD ? 'cancelled' : 'failed',
+            $order->pay_channel === self::CHANNEL_BANK && $order->payment_status === 'paid' => 'paid',
+            $order->pay_channel === self::CHANNEL_COD && $order->status === 'completed' => 'completed',
+            default => null,
+        };
+        if ($sdkStatus === null) {
+            return null;
+        }
+        return $this->updateOrderStatus($order, $sdkStatus);
+    }
+
+    /**
+     * Vá khẩn 21/12/2026: thử lại báo kết cục cuối cho đơn SDK đã kết thúc
+     * mà chưa báo thành công (lỗi gọi Zalo lúc kết thúc, hoặc đường kết
+     * thúc cũ chưa nối điểm gọi). Gọi bởi job payments:reconcile-sdk.
+     * Trả số đơn đã báo thành công trong lượt.
+     */
+    public function retryUnreportedFinals(int $limit = 50): int
+    {
+        $orders = Order::where('online_channel', 'zalo')
+            ->whereNotNull('pay_sdk_order_id')
+            ->whereIn('pay_channel', [self::CHANNEL_BANK, self::CHANNEL_COD])
+            ->where(function ($q) {
+                $q->where('status', 'cancelled')
+                    ->orWhere(function ($q2) {
+                        $q2->where('pay_channel', self::CHANNEL_BANK)
+                            ->where('payment_status', 'paid');
+                    })
+                    ->orWhere(function ($q2) {
+                        $q2->where('pay_channel', self::CHANNEL_COD)
+                            ->where('status', 'completed');
+                    });
+            })
+            ->orderBy('updated_at')
+            ->limit($limit * 4)
+            ->get();
+
+        $done = 0;
+        foreach ($orders as $order) {
+            if ($done >= $limit) {
+                break;
+            }
+            // Đã báo đúng mã kết cục hiện tại → bỏ qua (updateOrderStatus
+            // cũng tự chống trùng, lọc sớm để khỏi tốn lượt quét).
+            $expected = match (true) {
+                $order->status === 'cancelled' && (int) $order->pay_sdk_reported_code === 1 => 2,
+                $order->status === 'cancelled' => -1,
+                default => 1,
+            };
+            if ($order->pay_sdk_reported_code !== null
+                && (int) $order->pay_sdk_reported_code === $expected) {
+                continue;
+            }
+            $res = $this->reportFinalOutcome($order);
+            if (is_array($res) && (int) ($res['err'] ?? -1) === 0) {
+                $done++;
+            }
+        }
+        return $done;
     }
 
     /**

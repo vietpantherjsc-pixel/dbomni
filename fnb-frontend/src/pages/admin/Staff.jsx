@@ -95,6 +95,23 @@ export default function Staff() {
             }
         } catch (e) { alert(e.response?.data?.message || 'Lưu thất bại. Kiểm tra lại các ô bắt buộc rồi thử lại.'); }
     };
+    // Đợt 4 mục A: mở khóa tay khóa lũy tiến PIN/mật khẩu của NV
+    const unlockCreds = async (emp) => {
+        if (!window.confirm('Mở khóa đăng nhập cho ' + emp.full_name + '? Nhân viên sẽ đăng nhập lại được ngay.')) return;
+        try {
+            await axios.post(API + '/employees/' + emp.id + '/unlock-credentials', { type: 'all' });
+            fetchAll();
+        } catch (e) { alert(e.response?.data?.message || 'Mở khóa thất bại'); }
+    };
+    const lockBadge = (emp) => {
+        const pin = emp.credential_locks?.pin;
+        const pw = emp.credential_locks?.password;
+        if (!pin?.locked && !pw?.locked) return null;
+        const parts = [];
+        if (pin?.locked) parts.push('PIN còn ' + pin.remaining_minutes + ' phút');
+        if (pw?.locked) parts.push('mật khẩu còn ' + pw.remaining_minutes + ' phút');
+        return <span className="inline-block mt-1 ml-1 text-[11px] px-2 py-0.5 rounded-[2px] bg-red-100 text-red-700 font-medium">Đang khóa đăng nhập ({parts.join(' · ')})</span>;
+    };
     const remove = async (id) => { if (!window.confirm('Xóa nhân viên này?')) return; try { await axios.delete(API + '/employees/' + id); fetchAll(); } catch (e) { alert('Xóa thất bại'); } };
     const resetPin = async (id) => {
         try {
@@ -146,22 +163,23 @@ export default function Staff() {
                         <tbody>
                             {list.map((e) => (
                                 <tr key={e.id} className="border-b border-gray-50">
-                                    <td className="px-4 py-3"><div className="font-medium">{e.full_name}</div><div className="text-gray-400 text-[12px]">{e.username ? '@' + e.username : 'chưa có TK đăng nhập'} · vào làm {fmtDate(e.start_date)}</div>{e.has_password === false && <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">Chưa có mật khẩu</span>}{e.has_password !== false && e.must_change_password && <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">Đang giữ mật khẩu tạm</span>}</td>
+                                    <td className="px-4 py-3"><div className="font-medium">{e.full_name}</div><div className="text-gray-400 text-[12px]">{e.username ? '@' + e.username : 'chưa có TK đăng nhập'} · vào làm {fmtDate(e.start_date)}</div>{e.has_password === false && <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-[2px] bg-amber-100 text-amber-700 font-medium">Chưa có mật khẩu</span>}{e.has_password !== false && e.must_change_password && <span className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-[2px] bg-blue-100 text-blue-700 font-medium">Đang giữ mật khẩu tạm</span>}{lockBadge(e)}</td>
                                     <td className="px-3 py-3">{e.phone}</td>
                                     <td className="px-3 py-3">{e.role?.name || '—'}</td>
                                     <td className="px-3 py-3">
                                         {(e.branches?.length ? e.branches : (e.branch ? [e.branch] : [])).map((b) => (
-                                            <span key={b.id} className={`inline-block text-[11px] px-2 py-0.5 rounded-full mr-1 mb-0.5 ${String(b.id) === String(e.branch_id) ? 'bg-[#24305E] text-white font-medium' : 'bg-gray-100 text-gray-600'}`}>{b.name}</span>
+                                            <span key={b.id} className={`inline-block text-[11px] px-2 py-0.5 rounded-[2px] mr-1 mb-0.5 ${String(b.id) === String(e.branch_id) ? 'bg-[#24305E] text-white font-medium' : 'bg-gray-100 text-gray-600'}`}>{b.name}</span>
                                         ))}
                                         {!(e.branches?.length || e.branch) && '—'}
                                     </td>
                                     <td className="px-3 py-3 text-center font-mono tracking-widest text-gray-400">••••••</td>
                                     <td className="px-3 py-3 text-center">{e.is_active ? <span className="text-green-600">Đang làm</span> : <span className="text-gray-400">Đã nghỉ</span>}</td>
                                     {editable && <td className="px-4 py-3 text-right whitespace-nowrap">
-                                        <button onClick={() => openEdit(e)} className="text-[#24305E] mr-3">Sửa</button>
+                                        <button onClick={() => openEdit(e)} className="m-act text-[#24305E] mr-1">Sửa</button>
                                         <button onClick={() => resetPin(e.id)} className="text-orange-500 mr-3">Đổi PIN</button>
                                         <button onClick={() => resetPassword(e.id)} className="text-orange-500 mr-3">Cấp mật khẩu</button>
-                                        <button onClick={() => remove(e.id)} className="text-red-500">Xóa</button>
+                                        {(e.credential_locks?.pin?.locked || e.credential_locks?.password?.locked) && <button onClick={() => unlockCreds(e)} className="m-act text-emerald-600 mr-1">Mở khóa</button>}
+                                        <button onClick={() => remove(e.id)} className="m-act text-red-500">Xóa</button>
                                     </td>}
                                 </tr>
                             ))}
@@ -192,7 +210,7 @@ export default function Staff() {
                                             const checked = form.branch_ids.includes(sid);
                                             const isPrimary = sid === String(form.branch_id) && form.branch_id !== '';
                                             return (
-                                                <label key={b.id} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] cursor-pointer ${checked ? 'border-[#24305E] bg-[#24305E]/5 text-[#24305E] font-medium' : 'border-gray-300 text-gray-500'}`}>
+                                                <label key={b.id} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border text-[12px] cursor-pointer ${checked ? 'border-[#24305E] bg-[#24305E]/5 text-[#24305E] font-medium' : 'border-gray-300 text-gray-500'}`}>
                                                     <input type="checkbox" checked={checked} disabled={isPrimary} onChange={() => toggleBranch(sid)} className="accent-[#24305E]" />
                                                     {b.name}{isPrimary && ' (chính)'}
                                                 </label>

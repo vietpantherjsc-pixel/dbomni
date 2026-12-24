@@ -10,10 +10,15 @@ use Illuminate\Http\Request;
 // Gói 57 (2026-10-14): CRUD quỹ/tài khoản tiền (tiền mặt quầy, két sắt, ngân hàng, ví).
 class AccountController extends Controller
 {
+    use \App\Traits\ValidatesEmployeeBranch;
+
     public function index(Request $request): JsonResponse
     {
         $q = Account::with('branch:id,name')
-            ->when($request->filled('branch_id'), fn($qq) => $qq->where('branch_id', $request->branch_id))
+            // Cách ly CN phiên (2026-12-19): NV chỉ thấy quỹ của CN phiên
+            // (+ quỹ chung toàn chuỗi branch_id null), không lẫn quỹ CN khác.
+            ->when($request->user() instanceof \App\Models\Employee, fn($qq) => $qq->where(fn($w) => $w->whereIn('branch_id', $this->effectiveBranchScope($request->user()))->orWhereNull('branch_id')))
+            ->when($request->filled('branch_id') && !($request->user() instanceof \App\Models\Employee), fn($qq) => $qq->where('branch_id', $request->branch_id))
             ->when($request->has('active'), fn($qq) => $qq->where('is_active', (bool) $request->query('active')))
             ->orderBy('id');
         $items = $q->get()->map(function (Account $a) {

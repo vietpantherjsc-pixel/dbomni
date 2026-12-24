@@ -123,7 +123,9 @@ class StockTransferController extends Controller
                     $needs[$it->material_id] = ($needs[$it->material_id] ?? 0) + (float) $it->quantity;
                 }
                 // Trừ nguồn, lấy chi tiết từng lô (ném Exception nếu tồn không đủ → chặn cứng)
-                // Gói 55 p11af: ghi nhật ký xuất kho từng lô phía nguồn (nhập đích không log)
+                // Gói 55 p11af: ghi nhật ký xuất kho từng lô phía nguồn.
+                // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục 1.4):
+                // phía đích nay ghi kèm 1 dòng nhập cho mỗi lô đích tạo ra.
                 $deducted = $inv->deductMaterialsDetailed((int) $t->from_branch_id, $needs, [
                     'type' => 'transfer',
                     'id' => $t->id,
@@ -155,6 +157,18 @@ class StockTransferController extends Controller
                             'unit_cost' => $ln['unit_cost'],
                             'expired_at' => $ln['expired_at'],
                             'status' => 'active',
+                        ]);
+                        // Spec 1.4: dòng nhập phía đích — presenter tự phân
+                        // nhóm "Chuyển đến" theo branch_id = CN đích của phiếu.
+                        \App\Models\StockMovement::create([
+                            'branch_id' => (int) $t->to_branch_id,
+                            'material_id' => $mid,
+                            'batch_id' => $toBatch->id,
+                            'quantity' => -(float) $ln['quantity'],
+                            'unit_cost' => (float) $ln['unit_cost'],
+                            'reference_type' => 'transfer',
+                            'reference_id' => $t->id,
+                            'note' => 'Chuyển kho ' . $t->code,
                         ]);
                         // Gói 55: lưu chi tiết từng lô vào bảng stock_transfer_item_lots
                         $lotRows[] = [

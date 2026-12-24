@@ -39,6 +39,12 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        // Đợt 4 mục A: trạng thái khóa lũy tiến — Admin xem qua
+        // credential_locks gắn tường minh ở AdminAccountController.
+        'password_failed_attempts',
+        'password_locked_until',
+        'password_lock_level',
+        'password_lock_level_at',
     ];
 
     /**
@@ -50,6 +56,9 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'must_change_password' => 'boolean',
+        // Đợt 4 mục A: khóa lũy tiến mật khẩu Admin (migration 000129)
+        'password_locked_until' => 'datetime',
+        'password_lock_level_at' => 'datetime',
     ];
 
     public const TIER_OWNER = 'owner';

@@ -13,9 +13,14 @@ class Customer extends Model
     protected $fillable = [
         'member_code', 'name', 'phone', 'birthday',
         'membership_tier_id', 'note', 'referred_by',
+        'acq_source', // Spec CP-11 (2026-11-25): nguồn chuyển kênh ngoại tuyến (tiền tố SRC), write-once
         'referral_code', // SPEC-02
         'zalo_id', 'avatar', // Spec P4-P5: định danh Zalo
-        'consent_agreed_at', 'consent_source', // Spec đăng ký Zalo B: mốc đồng ý NĐ 13
+        'consent_agreed_at', 'consent_source', // Spec đăng ký Zalo B: mốc đồng ý NĐ 13 (mục đích A)
+        // Đợt 3 mục B (NĐ13): mục đích B tiếp thị + quét hết hạn/hold/ẩn danh.
+        'marketing_consent_at', 'marketing_consent_source', 'marketing_consent_revoked_at',
+        'retention_flagged_at', 'privacy_hold_at', 'privacy_hold_reason',
+        'privacy_hold_by_user_id', 'privacy_hold_by_employee_id', 'anonymized_at',
         'oa_followed_at', 'zalo_oa_uid', // Spec Quan tâm OA trong app 2026-11-12: bản sao trạng thái follow OA + idByOA
         'tier_warning_at', 'tier_projected_id', 'tier_manual_until', // Loyalty 2.0
         // Spec đăng nhập SĐT + mật khẩu: email tự nguyện (không unique).
@@ -37,10 +42,16 @@ class Customer extends Model
         'tier_warning_at' => 'datetime',
         'tier_manual_until' => 'datetime',
         'consent_agreed_at' => 'datetime',
+        'marketing_consent_at' => 'datetime',
+        'marketing_consent_revoked_at' => 'datetime',
+        'retention_flagged_at' => 'datetime',
+        'privacy_hold_at' => 'datetime',
+        'anonymized_at' => 'datetime',
         'oa_followed_at' => 'datetime', // Spec Quan tâm OA 2026-11-12
         'email_added_at' => 'datetime',
         'password_set_at' => 'datetime',
         'password_locked_until' => 'datetime',
+        'password_lock_level_at' => 'datetime', // Đợt 4 mục A: bậc leo thang khóa mật khẩu
         'password_setup_until' => 'datetime',
         'password_setup_at' => 'datetime',
         'member_code_rotated_at' => 'datetime',
@@ -82,5 +93,36 @@ class Customer extends Model
     public function projectedTier(): BelongsTo
     {
         return $this->belongsTo(MembershipTier::class, 'tier_projected_id');
+    }
+
+    // Đợt 3 mục B (NĐ13): sổ vết đồng ý + yêu cầu quyền riêng tư + sổ địa chỉ.
+    public function consentEvents(): HasMany
+    {
+        return $this->hasMany(ConsentEvent::class)->orderByDesc('id');
+    }
+
+    public function privacyRequests(): HasMany
+    {
+        return $this->hasMany(PrivacyRequest::class)->orderByDesc('id');
+    }
+
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(CustomerAddress::class)->orderByDesc('is_default')->orderByDesc('id');
+    }
+
+    // Đợt 3 mục B: khách tạo tay cam kết miệng (Đ-2) chưa tự xác nhận
+    // trong Mini App — app hiện màn xác nhận 1 chạm lần đầu đăng nhập.
+    public function consentConfirmPending(): bool
+    {
+        return $this->consent_source === 'pos_verbal';
+    }
+
+    // Đợt 3 mục B: cổng gửi tin tiếp thị (gương MarketingConsent::eligibleQuery).
+    public function scopeMarketingEligible($query)
+    {
+        return $query->whereNotNull('marketing_consent_at')
+            ->whereNull('marketing_consent_revoked_at')
+            ->whereNull('anonymized_at');
     }
 }

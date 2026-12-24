@@ -237,6 +237,14 @@ class EmployeeInventoryController extends Controller
         $st = Stocktake::with(['items.material' => fn ($q) => $q->withTrashed(), 'items.material.category:id,name,sort_order'])
             ->whereIn('branch_id', $branchIds)->findOrFail($id);
         $this->enforceSessionBranch($emp, (int) $st->branch_id); // Vá A2: phiếu lệch CN phiên -> 403
+        // Spec bổ sung kiểm kho (2026-12-08) hạng mục 1: cột đối chiếu lần kiểm
+        // gần nhất cho từng dòng (tính lúc đọc, cùng nguồn với phía Admin).
+        $prev = \App\Models\Stocktake::prevCountsFor($st);
+        foreach ($st->items as $it) {
+            $p = $prev[(int) $it->material_id] ?? null;
+            $it->setAttribute('prev_counted_qty', $p['qty'] ?? null);
+            $it->setAttribute('prev_checked_date', $p['date'] ?? null);
+        }
         return response()->json(['success' => true, 'data' => $st]);
     }
 
@@ -462,7 +470,7 @@ class EmployeeInventoryController extends Controller
         // Gói 55 p11o: bỏ gate type cũ — check định mức bên dưới đã đủ
         $recipes = ProductionRecipe::where('material_id', $material->id)->get();
         if ($recipes->isEmpty()) {
-            return response()->json(['success' => false, 'message' => 'Chưa có định mức cho nguyên liệu này.'], 422);
+            return response()->json(['success' => false, 'code' => 'production_no_recipe', 'error' => 'production_no_recipe', 'message' => "Chưa có định mức chế biến cho {$material->name}."], 422);
         }
         // Gói chế biến theo mẻ (2026-11-11): có batches thì sản lượng do
         // server tính = số mẻ × batch_output_qty; mọi dòng định mức bắt buộc
@@ -471,7 +479,7 @@ class EmployeeInventoryController extends Controller
         if ($batchCount !== null) {
             foreach ($recipes as $r) {
                 if ((float) ($r->batch_output_qty ?? 0) <= 0) {
-                    return response()->json(['success' => false, 'message' => $material->name . ' chưa cấu hình sản lượng mỗi mẻ. Vui lòng báo quản lý bổ sung ở tab Định mức trước khi chế biến theo mẻ.'], 422);
+                    return response()->json(['success' => false, 'code' => 'production_batch_output_missing', 'error' => 'production_batch_output_missing', 'message' => $material->name . ' chưa cấu hình sản lượng mỗi mẻ. Vui lòng bổ sung ở tab Định mức trước khi chế biến theo mẻ.'], 422);
                 }
             }
             $quantity = $batchCount * (float) $recipes->first()->batch_output_qty;
@@ -509,7 +517,7 @@ class EmployeeInventoryController extends Controller
                     }
                 }
                 $btpUnitCost = $quantity > 0 ? $inputCost / $quantity : 0;
-                $inv->addStock((int) $branchId, (int) $material->id, $quantity, null, null, $btpUnitCost);
+                $outBatch = $inv->addStock((int) $branchId, (int) $material->id, $quantity, null, null, $btpUnitCost);
                 $production = Production::create([
                     'branch_id' => $branchId,
                     'material_id' => $material->id,
@@ -530,6 +538,19 @@ class EmployeeInventoryController extends Controller
                 if (!empty($movementIds)) {
                     \App\Models\StockMovement::whereIn('id', $movementIds)->update(['reference_id' => $production->id]);
                 }
+                // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục
+                // 1.5): phía thành phẩm ra lò ghi 1 dòng nhập (âm = tăng tồn)
+                // gắn thẳng id phiếu chế biến vừa tạo — cùng mẫu đường Admin.
+                \App\Models\StockMovement::create([
+                    'branch_id' => (int) $branchId,
+                    'material_id' => (int) $material->id,
+                    'batch_id' => $outBatch->id,
+                    'quantity' => -$quantity,
+                    'unit_cost' => $btpUnitCost,
+                    'reference_type' => 'production',
+                    'reference_id' => $production->id,
+                    'note' => 'Chế biến ' . $material->name,
+                ]);
                 return $production;
             });
         } catch (\Exception $e) {
@@ -570,8 +591,11 @@ class EmployeeInventoryController extends Controller
     public function myInboundReceipts(Request $request): JsonResponse
     {
         $emp = $request->user();
+        // Cách ly CN phiên (2026-12-19): phiếu của mình nhưng chỉ ở CN phiên
+        // đang chọn — không lẫn phiếu tạo ở chi nhánh khác.
         $q = \App\Models\InboundReceipt::with(['partner'])
             ->where('created_by_employee_id', $emp->id)
+            ->whereIn('branch_id', $this->effectiveBranchScope($emp))
             ->orderByDesc('id');
         if ($request->filled('status')) $q->where('status', $request->input('status'));
         $per = min((int) $request->input('per_page', 20), 50);

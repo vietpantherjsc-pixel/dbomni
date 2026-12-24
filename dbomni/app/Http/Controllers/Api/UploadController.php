@@ -94,6 +94,27 @@ class UploadController extends Controller
         return response()->json(['success' => true, 'data' => ['url' => $request->getSchemeAndHttpHost() . '/covers/' . $filename]]);
     }
 
+    // Spec bìa-theo-hạng (2026-12-02): upload ảnh bìa trang Tài khoản theo
+    // hạng — cùng cơ chế promoBanner (validate ảnh <= 1MB, lưu public/covers,
+    // trả URL tuyệt đối); route gác bằng quyền của trang Hạng thành viên
+    // (customers.tiers.edit) thay vì settings.general.edit như các đường
+    // upload cũ, để người quản hạng không cần thêm quyền Thiết lập.
+    public function tierCover(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'image' => 'required|image|mimes:jpg,jpeg,png,webp|max:1024',
+        ]);
+        $file = $validated['image'];
+        $dir = public_path('covers');
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $ext = $this->serverExt($file);
+        $filename = MediaFilename::unique($dir, MediaFilename::forUpload('tiercover', $file, $ext));
+        $file->move($dir, $filename);
+        return response()->json(['success' => true, 'data' => ['url' => $request->getSchemeAndHttpHost() . '/covers/' . $filename]]);
+    }
+
     // Gói 55: upload ảnh đại diện sản phẩm (jpg/png/webp <= 1MB, lưu public/images/products)
     public function productImage(Request $request): JsonResponse
     {

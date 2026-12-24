@@ -17,7 +17,7 @@ const MATRIX_COLS = ['view', 'create', 'edit', 'delete', 'approve', 'pay', 'adju
 // CSS khối ma trận (khóa theo demo đã duyệt): khung cuộn 2 chiều cao tối
 // đa 640px · hàng đầu cột ghim trên · cột tên mục ghim trái · hàng 44px.
 const PMX_CSS = `
-.pmx-scroll{overflow:auto;max-height:640px;max-width:100%;border:1px solid #E5E7EB;border-radius:12px;}
+.pmx-scroll{overflow:auto;max-height:640px;max-width:100%;border:1px solid #E5E7EB;border-radius:2px;}
 table.pmx{border-collapse:separate;border-spacing:0;width:100%;min-width:1020px;}
 .pmx thead th{position:sticky;top:0;z-index:5;background:#EEF1F7;color:#24305E;font-size:12px;font-weight:800;text-align:center;padding:10px 6px;border-bottom:2px solid #D8DEE9;white-space:nowrap;}
 .pmx th.pmx-name,.pmx td.pmx-name{position:sticky;left:0;z-index:4;min-width:300px;max-width:300px;text-align:left;}
@@ -25,7 +25,7 @@ table.pmx{border-collapse:separate;border-spacing:0;width:100%;min-width:1020px;
 .pmx td.pmx-name{background:#fff;box-shadow:2px 0 0 #E5E7EB;padding:6px 10px 6px 14px;}
 .pmx tbody td{border-bottom:1px solid #F1F2F6;padding:0 6px;height:44px;text-align:center;vertical-align:middle;}
 .pmx-item-name{font-size:13px;font-weight:600;line-height:1.35;}
-.pmx-scope{display:inline-block;font-size:10.5px;font-weight:600;color:#8A93A6;background:#F3F4F6;border-radius:99px;padding:1px 7px;margin-left:6px;vertical-align:1px;white-space:nowrap;}
+.pmx-scope{display:inline-block;font-size:10.5px;font-weight:600;color:#8A93A6;background:#F3F4F6;border-radius:2px;padding:1px 7px;margin-left:6px;vertical-align:1px;white-space:nowrap;}
 .pmx tr.pmx-mod td{background:#E8ECF5;border-bottom:1px solid #D8DEE9;height:40px;}
 .pmx tr.pmx-mod td.pmx-name{background:#E8ECF5;}
 .pmx-mod-name{font-size:13.5px;font-weight:800;color:#24305E;}
@@ -183,7 +183,7 @@ export default function Roles() {
                                     <div className="font-medium text-[13px]">{r.name}</div>
                                     <div className={'text-[11px] ' + (editing?.id === r.id ? 'text-gray-300' : 'text-gray-400')}>{r.employees_count} nhân viên · {r.permissions?.includes('*') ? 'full quyền (khóa cũ)' : countRealPerms(r) + ' quyền'}</div>
                                 </button>
-                                {editable && <button onClick={() => remove(r.id)} className={'text-[12px] ml-2 ' + (editing?.id === r.id ? 'text-red-300' : 'text-red-500')}>Xóa</button>}
+                                {editable && <button onClick={() => remove(r.id)} className={'m-act ml-1 ' + (editing?.id === r.id ? 'text-red-300' : 'text-red-500')}>Xóa</button>}
                             </div>
                         ))}
                         {editable && <button onClick={openAdd} className="w-full mt-2 px-3 py-2 rounded border border-dashed border-gray-300 text-[13px] text-gray-500">+ Thêm chức vụ</button>}

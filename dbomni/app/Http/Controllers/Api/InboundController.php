@@ -60,6 +60,22 @@ class InboundController extends Controller
             'status' => 'active',
         ]);
 
+        // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục 1.3): nhập
+        // nhanh làm kho tăng — ghi dòng biến động ngay tại điểm tạo lô, cùng
+        // transaction với store/storeBulk (cả hai đều qua createBatch).
+        // Không có phiếu nhập nguồn: reference_id để trống (gán id lô sẽ bị
+        // presenter tra nhầm sang phiếu nhập có id trùng).
+        \App\Models\StockMovement::create([
+            'branch_id' => $branchId,
+            'material_id' => $item['material_id'],
+            'batch_id' => $batch->id,
+            'quantity' => -$baseQuantity,
+            'unit_cost' => $batchUnitCost,
+            'reference_type' => 'inbound',
+            'reference_id' => null,
+            'note' => 'Nhập nhanh ' . $batch->batch_code,
+        ]);
+
         return [
             'material' => $material->name,
             'purchase' => (float) $item['purchase_quantity'] . ' ' . $purchaseUnit,

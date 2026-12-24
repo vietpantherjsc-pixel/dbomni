@@ -46,4 +46,43 @@ class Stocktake extends Model
     {
         return $this->hasMany(StocktakeItem::class);
     }
+
+    /**
+     * Spec bổ sung kiểm kho (2026-12-08) hạng mục 1: số đếm của LẦN KIỂM GẦN
+     * NHẤT cho từng nguyên liệu của phiếu này — tính lúc đọc, KHÔNG lưu DB.
+     * Lần gần nhất = phiếu Q cùng chi nhánh, khác phiếu này, đã chốt, có dòng
+     * của nguyên liệu với counted_qty khác null, checked_at mới nhất và TRƯỚC
+     * thời điểm tham chiếu (phiếu này đã chốt → checked_at của nó; đang nhập
+     * số → hiện tại). Không phân biệt loại phiếu.
+     *
+     * @return array<int, array{qty: float, date: string}> khóa theo material_id
+     */
+    public static function prevCountsFor(self $sheet): array
+    {
+        $materialIds = $sheet->items->pluck('material_id')->map(fn ($i) => (int) $i)->unique()->all();
+        if (empty($materialIds)) return [];
+        $refTime = ($sheet->status === 'confirmed' && $sheet->checked_at) ? $sheet->checked_at : now();
+        $rows = static::query()
+            ->join('stocktake_items', 'stocktake_items.stocktake_id', '=', 'stocktakes.id')
+            ->where('stocktakes.branch_id', $sheet->branch_id)
+            ->where('stocktakes.status', 'confirmed')
+            ->where('stocktakes.id', '!=', $sheet->id)
+            ->whereNotNull('stocktakes.checked_at')
+            ->where('stocktakes.checked_at', '<', $refTime)
+            ->whereIn('stocktake_items.material_id', $materialIds)
+            ->whereNotNull('stocktake_items.counted_qty')
+            ->orderByDesc('stocktakes.checked_at')
+            ->orderByDesc('stocktakes.id')
+            ->get(['stocktake_items.material_id', 'stocktake_items.counted_qty', 'stocktakes.checked_at']);
+        $out = [];
+        foreach ($rows as $r) {
+            $mid = (int) $r->material_id;
+            if (isset($out[$mid])) continue; // dòng đầu theo thứ tự mới nhất = lần kiểm gần nhất
+            $out[$mid] = [
+                'qty' => (float) $r->counted_qty,
+                'date' => \Carbon\Carbon::parse($r->checked_at)->toDateString(),
+            ];
+        }
+        return $out;
+    }
 }

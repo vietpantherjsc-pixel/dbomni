@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Shift;
 use App\Models\ShiftExpense;
 use App\Models\Order;
+use App\Models\Transaction;
+use App\Models\TransactionCategory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -20,6 +22,35 @@ class ShiftController extends Controller
             return response()->json(['success' => false, 'message' => 'Chi nhánh không thuộc phạm vi của bạn.'], 403);
         }
         return null;
+    }
+
+    // Spec delta ca két (2026-12-08) mục 1: đơn online TRẢ TẠI QUÁN
+    // (payment_method 'pay_at_store') tính là TIỀN MẶT ở tầng tính kết
+    // ca — chuẩn hóa khi tính, KHÔNG sửa dữ kiện gốc của đơn. Dùng
+    // chung cho current/close/auto-close để mọi tổng két nhất quán.
+    // Vá §OI (TESTER): chuẩn hóa CHỈ áp cho đơn KHÔNG phải giao hàng —
+    // đơn giao COD cũng lưu pay_at_store (kèm pay_channel 'COD') nhưng
+    // tiền do đối tác thu hộ, không vào két quán.
+    private function salesSums(int $shiftId): array
+    {
+        $rows = Order::where('shift_id', $shiftId)
+            ->where('status', '!=', 'cancelled')
+            ->where('payment_status', 'paid')
+            ->selectRaw('payment_method, order_type, COALESCE(SUM(total_amount), 0) as amt')
+            ->groupBy('payment_method', 'order_type')
+            ->get();
+        $cash = 0.0;
+        $transfer = 0.0;
+        foreach ($rows as $r) {
+            if ($r->payment_method === 'transfer') {
+                $transfer += (float) $r->amt;
+            }
+            if ($r->payment_method === 'cash'
+                || ($r->payment_method === 'pay_at_store' && $r->order_type !== 'delivery')) {
+                $cash += (float) $r->amt;
+            }
+        }
+        return [$cash, $transfer];
     }
 
     // Lấy thông tin ca đang mở hiện tại
@@ -43,17 +74,7 @@ class ShiftController extends Controller
 
         // Tự động tính toán doanh số tức thời trong ca
         // Gói 55 p11ac: chỉ tính đơn ĐÃ THU TIỀN (loại đơn held/chưa thanh toán)
-        $cashSales = Order::where('shift_id', $shift->id)
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
-            ->where('payment_method', 'cash')
-            ->sum('total_amount');
-
-        $transferSales = Order::where('shift_id', $shift->id)
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
-            ->where('payment_method', 'transfer')
-            ->sum('total_amount');
+        [$cashSales, $transferSales] = $this->salesSums($shift->id);
 
         $cashOut = $shift->expenses()->sum('amount');
         $expectedCash = $shift->opening_cash + $cashSales - $cashOut;
@@ -69,9 +90,210 @@ class ShiftController extends Controller
             'success' => true,
             'is_open' => true,
             'data' => $shift,
+            // Spec ca két POS hợp nhất (2026-12-08) mục 4: bản kết ca đầy
+            // đủ (kênh + phương thức + đối chiếu tiền mặt) — POS dùng cho
+            // modal Kết ca, tính sống theo dữ kiện hiện tại của ca.
+            'summary' => $this->buildSummary($shift),
             // Gói 55 p11b: cảnh báo ca treo >24h để POS hiện banner đỏ
             'stale_warning' => $this->staleShiftWarning($shift),
         ]);
+    }
+
+    // Spec ca két POS hợp nhất mục 5: danh sách ca cho Lịch sử ca ở Admin
+    // (đã đóng + đang mở), lọc chi nhánh / khoảng ngày mở ca / trạng thái.
+    public function index(Request $request)
+    {
+        $branchId = $request->query('branch_id');
+        if ($branchId !== null && $branchId !== '') {
+            if ($deny = $this->denyShiftBranch($request, $branchId)) return $deny;
+        }
+
+        $query = Shift::query()->with('branch:id,name')->latest('opened_at');
+        $actor = $request->user();
+        if ($actor instanceof \App\Models\Employee) {
+            $query->whereIn('branch_id', $this->effectiveBranchScope($actor) ?: [0]);
+        }
+        if ($branchId !== null && $branchId !== '') {
+            $query->where('branch_id', (int) $branchId);
+        }
+        if ($from = $request->query('date_from')) {
+            $query->whereDate('opened_at', '>=', $from);
+        }
+        if ($to = $request->query('date_to')) {
+            $query->whereDate('opened_at', '<=', $to);
+        }
+        if ($status = $request->query('status')) {
+            $query->where('status', $status);
+        }
+
+        $page = $query->paginate((int) $request->query('per_page', 50));
+        // Doanh số từng ca: tổng đơn đã thu tiền thuộc ca (khớp luật tính
+        // của bản kết ca) — nạp 1 lượt cho cả trang, không truy vấn lặp.
+        $ids = $page->getCollection()->pluck('id');
+        $sales = Order::whereIn('shift_id', $ids)
+            ->where('status', '!=', 'cancelled')
+            ->where('payment_status', 'paid')
+            ->selectRaw('shift_id, COUNT(*) as cnt, COALESCE(SUM(total_amount), 0) as amt')
+            ->groupBy('shift_id')
+            ->get()
+            ->keyBy('shift_id');
+        $page->getCollection()->each(function ($s) use ($sales) {
+            $row = $sales->get($s->id);
+            $s->setAttribute('sales_orders', (int) ($row->cnt ?? 0));
+            $s->setAttribute('sales_total', (float) ($row->amt ?? 0));
+        });
+
+        return response()->json(['success' => true, 'data' => $page]);
+    }
+
+    // Spec ca két POS hợp nhất mục 5.2: chi tiết 1 ca = nguyên bản kết ca
+    // (mục 4) để xem lại / in lại / xuất lại ở Admin.
+    public function show(Request $request, int $id)
+    {
+        $shift = Shift::with(['expenses', 'branch:id,name'])->findOrFail($id);
+        if ($deny = $this->denyShiftBranch($request, $shift->branch_id)) return $deny;
+
+        return response()->json([
+            'success' => true,
+            'data' => $shift,
+            'summary' => $this->buildSummary($shift),
+        ]);
+    }
+
+    // Spec ca két POS hợp nhất mục 4: bản kết ca đầy đủ của 1 ca, tính từ
+    // các đơn THUỘC CA đã thu tiền (paid, không tính đơn hủy).
+    public function buildSummary(Shift $shift): array
+    {
+        $orders = Order::where('shift_id', $shift->id)
+            ->where('status', '!=', 'cancelled')
+            ->where('payment_status', 'paid')
+            ->get(['online_channel', 'payment_method', 'order_type', 'total_amount']);
+        // Spec delta ca két mục 1 + vá §OI: chuẩn hóa phương thức HIỆU
+        // DỤNG khi tính kết ca — 'pay_at_store' của đơn KHÔNG giao hàng
+        // tính là 'cash' (trả tại quán); của đơn GIAO HÀNG là COD do
+        // đối tác thu hộ → tách dòng 'cod', không vào tiền mặt két.
+        $orders->each(function ($o) {
+            $eff = $o->payment_method;
+            if ($eff === 'pay_at_store') {
+                $eff = $o->order_type === 'delivery' ? 'cod' : 'cash';
+            }
+            $o->setAttribute('eff_method', $eff);
+        });
+
+        // 4.1 Doanh số theo kênh bán
+        $channelLabels = [
+            'pos' => 'Tại quán',
+            'nha_hang' => 'Tại quán',
+            'zalo' => 'Mini App',
+            'online' => 'Mini App',
+        ];
+        $byChannel = [];
+        foreach ($orders->groupBy(fn ($o) => $o->online_channel ?: 'pos') as $code => $rows) {
+            $label = $channelLabels[$code]
+                ?? (\App\Models\PriceList::whereRaw('LOWER(code) = ?', [strtolower((string) $code)])->value('name') ?: $code);
+            $byChannel[] = [
+                'channel' => $code,
+                'label' => $label,
+                'orders' => $rows->count(),
+                'amount' => (float) $rows->sum('total_amount'),
+            ];
+        }
+        usort($byChannel, fn ($a, $b) => $b['amount'] <=> $a['amount']);
+
+        // 4.2 Doanh số theo phương thức thanh toán: mọi loại phương thức
+        // Admin đã cấu hình (kể cả dòng 0 đồng) + phương thức lạ gom "Khác"
+        $typeNames = \App\Models\SharedCategory::activeMap('payment_types');
+        $configured = \App\Models\PaymentMethod::orderBy('sort_order')->orderBy('id')
+            ->get(['name', 'type'])
+            ->unique('type')
+            ->map(fn ($m) => ['type' => $m->type, 'label' => $typeNames[$m->type] ?? $m->name])
+            ->values()
+            ->all();
+        $byMethod = [];
+        $knownTypes = [];
+        foreach ($configured as $c) {
+            $knownTypes[] = $c['type'];
+            $rows = $orders->where('eff_method', $c['type']);
+            $byMethod[] = [
+                'method' => $c['type'],
+                'label' => $c['label'],
+                'orders' => $rows->count(),
+                'amount' => (float) $rows->sum('total_amount'),
+            ];
+        }
+        // Vá §OI: dòng COD tách riêng khi ca có đơn giao COD (tiền đối
+        // tác thu hộ — hiện để đối chiếu, không vào kỳ vọng két).
+        $codRows = $orders->where('eff_method', 'cod');
+        if ($codRows->count() > 0 && !in_array('cod', $knownTypes, true)) {
+            $byMethod[] = [
+                'method' => 'cod',
+                'label' => 'COD (đối tác thu hộ)',
+                'orders' => $codRows->count(),
+                'amount' => (float) $codRows->sum('total_amount'),
+            ];
+            $knownTypes[] = 'cod';
+        }
+        $unknown = $orders->filter(fn ($o) => !in_array($o->eff_method, $knownTypes, true));
+        if ($unknown->count() > 0) {
+            $byMethod[] = [
+                'method' => '__other',
+                'label' => 'Khác',
+                'orders' => $unknown->count(),
+                'amount' => (float) $unknown->sum('total_amount'),
+            ];
+        }
+
+        // 4.3 Đối chiếu tiền mặt
+        $expenses = $shift->expenses->map(fn ($e) => [
+            'id' => $e->id,
+            'amount' => (float) $e->amount,
+            'reason' => $e->reason,
+            'performed_by' => $e->performed_by,
+            'created_at' => $e->created_at,
+        ])->values()->all();
+        $cashSales = (float) $orders->where('eff_method', 'cash')->sum('total_amount');
+        $cashOut = (float) $shift->expenses->sum('amount');
+        $expected = (float) $shift->opening_cash + $cashSales - $cashOut;
+
+        // 4.4 Thông tin ca
+        $branchName = $shift->branch_id
+            ? ($shift->relationLoaded('branch') && $shift->branch
+                ? $shift->branch->name
+                : \App\Models\Branch::where('id', $shift->branch_id)->value('name'))
+            : null;
+        $duration = null;
+        if ($shift->opened_at && $shift->closed_at) {
+            $duration = (int) $shift->opened_at->diffInMinutes($shift->closed_at);
+        }
+
+        return [
+            'total_orders' => $orders->count(),
+            'total_amount' => (float) $orders->sum('total_amount'),
+            'by_channel' => $byChannel,
+            'by_payment_method' => $byMethod,
+            'cash' => [
+                'opening_cash' => (float) $shift->opening_cash,
+                'cash_sales' => $cashSales,
+                'transfer_sales' => (float) $orders->where('eff_method', 'transfer')->sum('total_amount'),
+                'expenses' => $expenses,
+                'cash_out' => $cashOut,
+                'expected_cash' => $expected,
+                'closing_cash_actual' => $shift->closing_cash_actual !== null ? (float) $shift->closing_cash_actual : null,
+                'difference' => $shift->closing_cash_actual !== null ? (float) $shift->closing_cash_actual - $expected : null,
+            ],
+            'info' => [
+                'shift_id' => $shift->id,
+                'branch_id' => $shift->branch_id,
+                'branch_name' => $branchName,
+                'cashier_name' => $shift->cashier_name,
+                'opened_by_name' => $shift->opened_by_name,
+                'opened_at' => $shift->opened_at,
+                'closed_at' => $shift->closed_at,
+                'duration_minutes' => $duration,
+                'status' => $shift->status,
+                'note' => $shift->note,
+            ],
+        ];
     }
 
     // Mở ca làm việc mới
@@ -142,12 +364,57 @@ class ShiftController extends Controller
             return response()->json(['success' => false, 'message' => 'Chỉ chủ ca hoặc quản lý mới được thêm phiếu chi.'], 403);
         }
 
-        $expense = ShiftExpense::create([
-            'shift_id' => $shift->id,
-            'amount' => $request->amount,
-            'reason' => $request->reason,
-            'performed_by' => self::actorDisplayName($request->user()),
-        ]);
+        // Đợt 2 sổ tiền/kho (2026-12-12, phán Đại Vương): chi tại ca tự
+        // sinh 1 phiếu chi ĐÃ DUYỆT vào sổ thu-chi (két vẫn không đọc
+        // transactions — chiều ngược lại giữ nguyên). Cùng transaction
+        // với khoản chi tại ca; chống trùng theo cặp related như nhập nhanh.
+        $performedBy = self::actorDisplayName($request->user());
+        $expense = DB::transaction(function () use ($request, $shift, $performedBy) {
+            $expense = ShiftExpense::create([
+                'shift_id' => $shift->id,
+                'amount' => $request->amount,
+                'reason' => $request->reason,
+                'performed_by' => $performedBy,
+            ]);
+
+            $exists = Transaction::where('related_type', 'shift_expense')
+                ->where('related_id', $expense->id)
+                ->exists();
+            if (!$exists) {
+                // cost_type='variable' ngay từ đầu: danh mục chưa phân loại
+                // làm breakeven() mất số hòa vốn.
+                $cat = TransactionCategory::firstOrCreate(
+                    ['name' => 'Chi tại ca', 'type' => 'expense'],
+                    ['is_system' => true, 'cost_type' => 'variable']
+                );
+                [$actorUserId, $actorEmployeeId] = \App\Support\ApprovalActor::ids($request->user());
+                Transaction::create([
+                    'code' => Transaction::nextCode('expense'),
+                    'type' => 'expense',
+                    'category_id' => $cat->id,
+                    'branch_id' => $shift->branch_id,
+                    'amount' => $request->amount,
+                    'paid_amount' => $request->amount,
+                    'paid_at' => now()->toDateString(),
+                    'occurred_at' => now()->toDateString(),
+                    'status' => 'paid',
+                    'payment_method' => 'cash',
+                    // account_id null: két ca không phải quỹ accounts, chưa có
+                    // ánh xạ CN→quỹ tiền mặt — không tự chế.
+                    'account_id' => null,
+                    'approved_by' => $actorUserId,
+                    'approved_by_employee_id' => $actorEmployeeId,
+                    'approved_at' => now(),
+                    'created_by' => $actorUserId,
+                    'created_by_employee_id' => $actorEmployeeId,
+                    'related_type' => 'shift_expense',
+                    'related_id' => $expense->id,
+                    'note' => "Chi tại ca #{$shift->id} — {$request->reason} (người chi: {$performedBy})",
+                ]);
+            }
+
+            return $expense;
+        });
 
         return response()->json([
             'success' => true,
@@ -172,17 +439,7 @@ class ShiftController extends Controller
         }
 
         // Gói 55 p11ac: chỉ tính đơn ĐÃ THU TIỀN (loại đơn held/chưa thanh toán)
-        $cashSales = Order::where('shift_id', $shift->id)
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
-            ->where('payment_method', 'cash')
-            ->sum('total_amount');
-
-        $transferSales = Order::where('shift_id', $shift->id)
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
-            ->where('payment_method', 'transfer')
-            ->sum('total_amount');
+        [$cashSales, $transferSales] = $this->salesSums($shift->id);
 
         $cashOut = $shift->expenses()->sum('amount');
         $expectedCash = $shift->opening_cash + $cashSales - $cashOut;
@@ -204,7 +461,10 @@ class ShiftController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Chốt ca thành công!',
-            'data' => $shift
+            'data' => $shift,
+            // Spec ca két POS hợp nhất mục 4.5: bản kết ca đầy đủ để POS
+            // hiện ngay sau chốt (kèm In phiếu + Xuất Excel tại modal).
+            'summary' => $this->buildSummary($shift->fresh()),
         ]);
     }
 
@@ -212,16 +472,7 @@ class ShiftController extends Controller
     // Tính toán đầy đủ như chốt ca thường, ghi chú rõ ràng để truy vết.
     private function autoCloseStaleShift(Shift $shift, $actor): void
     {
-        $cashSales = Order::where('shift_id', $shift->id)
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
-            ->where('payment_method', 'cash')
-            ->sum('total_amount');
-        $transferSales = Order::where('shift_id', $shift->id)
-            ->where('status', '!=', 'cancelled')
-            ->where('payment_status', 'paid')
-            ->where('payment_method', 'transfer')
-            ->sum('total_amount');
+        [$cashSales, $transferSales] = $this->salesSums($shift->id);
         $cashOut = $shift->expenses()->sum('amount');
         $expectedCash = $shift->opening_cash + $cashSales - $cashOut;
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import axios from 'axios';
 import { API } from '../utils/api';
 import { getStaffSession, clearStaffSession, staffSessionExpired, staffBranchName } from '../utils/staffSession'; // Gói phiên Hub (2026-11-05) // Gói 37e: API tương đối — chạy được trên điện thoại (IP LAN)
@@ -13,50 +14,50 @@ const NAVY = '#24305E';
 const ORANGE = '#F5A623';
 
 const CSS = `
-.l3c-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
+.l3c-wrap{overflow-x:clip;font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .l3c-wrap button{font-family:inherit;}
-.l3c-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.l3c-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .l3c-hd-user{display:flex;align-items:center;gap:10px;}
 .l3c-avatar{width:42px;height:42px;border-radius:50%;flex-shrink:0;background:${ORANGE};color:${NAVY};font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center;}
 .l3c-name{font-size:15px;font-weight:700;line-height:1.25;}
 .l3c-sub{font-size:12px;opacity:.75;margin-top:1px;}
 .l3c-title{font-size:20px;font-weight:800;margin-top:12px;letter-spacing:-.2px;}
-.l3c-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:10px;min-height:44px;white-space:nowrap;}
+.l3c-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:2px;min-height:44px;white-space:nowrap;}
 .l3c-logout:active{transform:scale(.95);}
 .l3c-monthbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px 0;}
-.l3c-mbtn{width:44px;height:44px;border-radius:12px;flex-shrink:0;background:#fff;border:1px solid #e8e9ee;font-size:20px;font-weight:700;color:${NAVY};display:flex;align-items:center;justify-content:center;}
+.l3c-mbtn{width:44px;height:44px;border-radius:2px;flex-shrink:0;background:#fff;border:1px solid #e8e9ee;font-size:20px;font-weight:700;color:${NAVY};display:flex;align-items:center;justify-content:center;}
 .l3c-mbtn:active{transform:scale(.94);}
 .l3c-mbtn:disabled{opacity:.3;}
-.l3c-mlabel{flex:1;text-align:center;background:#fff;border:1px solid #e8e9ee;border-radius:12px;padding:11px 8px;font-size:15px;font-weight:700;color:${NAVY};}
-.l3c-card{background:#fff;border-radius:12px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.l3c-mlabel{flex:1;text-align:center;background:#fff;border:1px solid #e8e9ee;border-radius:2px;padding:11px 8px;font-size:15px;font-weight:700;color:${NAVY};}
+.l3c-card{background:#fff;border-radius:2px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .l3c-card h3{font-size:15px;font-weight:700;color:${NAVY};margin-bottom:10px;}
-.l3c-vrow{border:1px solid #e8e9ee;border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.l3c-vrow{border:1px solid #e8e9ee;border-radius:2px;padding:10px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
 .l3c-vrow:last-child{margin-bottom:0;}
 .l3c-vn{font-weight:600;font-size:13.5px;line-height:1.4;}
 .l3c-vd{font-size:12px;color:#6b7280;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .l3c-pts{font-weight:800;color:${NAVY};font-size:14px;white-space:nowrap;}
-.l3c-badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700;}
+.l3c-badge{display:inline-block;padding:2px 9px;border-radius:2px;font-size:11px;font-weight:700;}
 .l3c-b-can{background:#dbeafe;color:#1d4ed8;}
 .l3c-b-mon{background:#fef3c7;color:#b45309;}
 .l3c-b-nghiep{background:#ede9fe;color:#6d28d9;}
 .l3c-b-other{background:#f1f5f9;color:#475569;}
 .l3c-empty{text-align:center;color:#6b7280;font-size:13.5px;padding:18px 8px;line-height:1.6;}
-.l3c-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
+.l3c-field{width:100%;max-width:100%;box-sizing:border-box;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-height:50px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
 .l3c-field:focus{outline:none;border-color:${ORANGE};}
 .l3c-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
 .l3c-2col{display:flex;gap:10px;}
 .l3c-2col>div{flex:1;min-width:0;}
-.l3c-confirm{background:${ORANGE};color:#fff;width:100%;min-height:52px;border:none;border-radius:12px;font-size:15.5px;font-weight:800;margin-top:14px;}
+.l3c-confirm{background:${ORANGE};color:#fff;width:100%;min-height:52px;border:none;border-radius:2px;font-size:15.5px;font-weight:800;margin-top:14px;}
 .l3c-confirm:active{transform:scale(.97);}
 .l3c-confirm:disabled{opacity:.45;}
-.l3c-note{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
-.l3c-privacy{margin:12px 16px 0;padding:10px 12px;background:#eef4ee;border:1px solid #cfe3cf;border-radius:12px;font-size:12.5px;color:#2c5f2d;font-weight:500;display:flex;align-items:center;gap:8px;line-height:1.45;}
-.l3c-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:999px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:16px;}
+.l3c-note{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
+.l3c-privacy{margin:12px 16px 0;padding:10px 12px;background:#eef4ee;border:1px solid #cfe3cf;border-radius:2px;font-size:12.5px;color:#2c5f2d;font-weight:500;display:flex;align-items:center;gap:8px;line-height:1.45;}
+.l3c-toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%) translateY(10px);background:rgba(26,29,38,.92);color:#fff;font-size:13.5px;font-weight:600;padding:11px 18px;border-radius:2px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center;line-height:1.45;border-radius:2px;}
 .l3c-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-.l3c-msg{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
+.l3c-msg{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
 .l3c-login{padding:40px 24px;}
 .l3c-pin{font-size:30px;font-weight:800;letter-spacing:12px;text-align:center;}
-.l3c-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:16px;}
+.l3c-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:16px;}
 .l3c-send:active{transform:scale(.97);}
 .l3c-send:disabled{opacity:.4;}
 `;
@@ -206,9 +207,9 @@ export default function Loi3Chuyen() {
       <div className="l3c-wrap">
         <style>{CSS}</style>
         <div className="l3c-login">
-          <div className="l3c-hd" style={{ borderRadius: 12 }}>
+          <div className="l3c-hd" style={{ borderRadius: 2 }}>
             <button onClick={goHub} aria-label="Quay lại hub"
-              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 10, minHeight: 44, marginBottom: 8 }}>&#8249; Hub</button>
+              style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 2, minHeight: 44, marginBottom: 8 }}>‹ Quay lại</button>
             <div className="l3c-title">🚨 Tự báo lỗi 3 Chuyên</div>
             <div className="l3c-sub">Trang này dùng chung phiên đăng nhập của Cổng nhân viên</div>
           </div>
@@ -227,18 +228,7 @@ export default function Loi3Chuyen() {
     <div className="l3c-wrap">
       <style>{CSS}</style>
 
-      <header className="l3c-hd">
-        <div className="l3c-hd-user">
-          <div className="l3c-avatar">{avatarLetter}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="l3c-name">{(emp && emp.full_name) || 'Nhân viên'}</div>
-            <div className="l3c-sub">{staffBranchName(session) || (emp && emp.branch_name) || ''}</div>
-          </div>
-          <button className="l3c-logout" onClick={goHub} aria-label="Quay lại hub">‹ Hub</button>
-          <button className="l3c-logout" onClick={logout} aria-label="Đăng xuất">Đăng xuất</button>
-        </div>
-        <div className="l3c-title">🚨 Tự báo lỗi 3 Chuyên</div>
-      </header>
+      <HubHeader icon="🚨" title="Tự báo lỗi 3 Chuyên" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={staffBranchName(session) || (emp && emp.branch_name) || ''} onBack={goHub} onLogout={logout} />
 
       <div className="l3c-monthbar">
         <button className="l3c-mbtn" onClick={() => setMonthOff((o) => o - 1)} aria-label="Tháng trước">‹</button>

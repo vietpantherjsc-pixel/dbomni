@@ -1,25 +1,24 @@
 {
-  "app": {
-    "title": "Daybreak",
-    "headerTitle": "Daybreak",
-    "headerColor": "#FFFFFF",
-    "textColor": "black",
-    "leftButton": "back",
-    "statusBar": "normal",
-    "actionBarHidden": false,
-    "hideAndroidBottomNavigationBar": false,
-    "hideIOSSafeAreaBottom": false
-  },
-  "listSyncJS": [
-    "assets/index.DCiwzzi6.module.js"
-  ],
-  "listAsyncJS": [
-    "assets/GameRules.Bd79Q0U9.module.js",
-    "assets/HungTranChau.Ddt5DD-O.module.js",
-    "assets/index.DshJxjbc.module.js",
-    "assets/index.es.BVyZxF6u.module.js"
-  ],
-  "listCSS": [
-    "assets/index-H-8xWDL2.css"
-  ]
+    "app":  {
+                "title":  "Daybreak",
+                "headerTitle":  "Daybreak",
+                "headerColor":  "#FFFFFF",
+                "textColor":  "black",
+                "leftButton":  "back",
+                "statusBar":  "normal",
+                "actionBarHidden":  false,
+                "hideAndroidBottomNavigationBar":  false,
+                "hideIOSSafeAreaBottom":  false
+            },
+    "listSyncJS":  [
+                       "assets/index._udX7LXZ.module.js"
+                   ],
+    "listAsyncJS":  [
+                        "assets/GameRules.DodgzHfm.module.js",
+                        "assets/HungTranChau.DS3gGEKi.module.js",
+                        "assets/index.F9UU84fm.module.js"
+                    ],
+    "listCSS":  [
+                    "assets/index-X5hi0HVv.css"
+                ]
 }

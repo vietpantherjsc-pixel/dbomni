@@ -86,13 +86,13 @@ export function RevenueTargetForm({ month, branchId, branches, canEdit, onSaved 
             </div>
             <div>
                 <label style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginBottom: 4 }}>Chi nhánh</label>
-                <select value={tBranch} onChange={(e) => setTBranch(e.target.value)} disabled={!!lockedBranchId} style={{ height: 38, border: '1px solid #d9d9d9', borderRadius: 8, padding: '0 8px' }}>
+                <select value={tBranch} onChange={(e) => setTBranch(e.target.value)} disabled={!!lockedBranchId} style={{ height: 38, border: '1px solid #d9d9d9', borderRadius: 2, padding: '0 8px' }}>
                     {branches.filter((b) => !lockedBranchId || String(b.id) === lockedBranchId).map((b) => (<option key={b.id} value={b.id}>{b.name}</option>))}
                 </select>
             </div>
             <div>
                 <label style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginBottom: 4 }}>Mục tiêu doanh thu (đ)</label>
-                <input type="number" min="0" step="1000" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="VD: 150000000" style={{ height: 38, width: 180, border: '1px solid #d9d9d9', borderRadius: 8, padding: '0 8px' }} />
+                <input type="number" min="0" step="1000" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="VD: 150000000" style={{ height: 38, width: 180, border: '1px solid #d9d9d9', borderRadius: 2, padding: '0 8px' }} />
             </div>
             <button type="button" onClick={save} disabled={saving} className="m-btn m-btn-primary" style={{ height: 38, padding: '0 16px' }}>{saving ? 'Đang lưu…' : 'Lưu mục tiêu'}</button>
             {msg && <span style={{ fontSize: 13, color: msg.startsWith('Đã lưu') ? 'var(--green)' : 'var(--red)' }}>{msg}</span>}
@@ -286,6 +286,9 @@ export default function ReportsPnl() {
                         {/* CƠ CẤU CHI PHÍ */}
                         <div className="card">
                             <h3>Báo cáo chi — cơ cấu chi phí</h3>
+                            {/* Đợt 2 (2026-12-12): nhãn tách 2 sổ — "Chi khác" là chi tại ca,
+                                chưa gồm phiếu chi ngoài ca ở sổ thu-chi. */}
+                            <div className="sub">"Chi khác" = chi tại ca (trừ két), chưa gồm phiếu chi ngoài ca trong sổ thu-chi.</div>
                             <div className="donut-wrap">
                                 <div dangerouslySetInnerHTML={{ __html: donut(data.costs, data.cost_total, data.revenue?.net) }} />
                                 <ul className="cost-legend">

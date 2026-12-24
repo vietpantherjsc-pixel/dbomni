@@ -56,19 +56,18 @@ export default function TrackOrder() {
       const o = await api.trackOrder(cd, phone);
       setOrder(o);
       setTrackedCode(cd);
-      try { storage.set('zm_last_order', cd); } catch { /* bỏ qua */ }
     } catch (e) { setErr(e.message || 'Không tra được đơn. Kiểm tra lại mã đơn và SĐT.'); setOrder(null); }
     finally { setLoading(false); }
   };
 
   useEffect(() => {
+    // Phán Đại Vương 2026-12-02: CHỈ tự điền + tra khi điều hướng mang mã cụ thể
+    // (?code= — sau đặt đơn, từ màn chờ thanh toán/thành công, thông báo gắn đơn).
+    // Vào mục Đơn hàng bình thường (tab) → ô mã TRỐNG, không tự tra, không lỗi.
+    // (Trước đây: không có ?code= thì đọc khóa lưu 'zm_last_order' và tra luôn
+    // → mã cũ bám theo, đơn quá hạn hiện lỗi "không tìm thấy đơn" dù khách không tra.)
     const pc = params.get('code');
-    if (pc) { lookup(pc); return; }
-    // Không có mã trên URL → hiện sẵn đơn gần nhất đã lưu (khỏi gõ lại / khỏi mất lối xem đơn)
-    try {
-      const last = storage.get('zm_last_order');
-      if (last) { setCode(last); lookup(last); }
-    } catch { /* bỏ qua */ }
+    if (pc) { lookup(pc); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

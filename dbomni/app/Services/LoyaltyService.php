@@ -53,7 +53,7 @@ class LoyaltyService
         }
         $customer = Customer::lockForUpdate()->findOrFail($customer->id);
         if ($customer->points < $pointsUsed) {
-            throw new Exception('Điểm của khách hàng không đủ để đổi.');
+            throw new \App\Exceptions\ClientErrorException('points_insufficient', 'Điểm của khách hàng không đủ để đổi.');
         }
         $customer->points -= $pointsUsed;
         $customer->save();
@@ -363,7 +363,7 @@ class LoyaltyService
     {
         $this->syncLotsToBalance($customer);
         if ($this->availablePoints($customer) < $points) {
-            throw new Exception('Điểm của khách hàng không đủ.');
+            throw new \App\Exceptions\ClientErrorException('points_insufficient', 'Điểm của khách hàng không đủ.');
         }
         $lots = PointLot::where('customer_id', $customer->id)
             ->where('points_remaining', '>', 0)
@@ -630,9 +630,20 @@ class LoyaltyService
             $justUpgraded = $lastUp->toTier->name;
         }
 
+        // Spec bìa-theo-hạng (2026-12-02): URL bìa Tài khoản — chuẩn hóa
+        // tuyệt đối theo host của request như shop-info (Gói 50b), giá trị
+        // lưu trong DB giữ dạng gốc (có thể là đường dẫn tương đối).
+        $absUrl = function ($u) {
+            if (!$u) return null;
+            return preg_match('#^https?://#i', (string) $u)
+                ? (string) $u
+                : request()->getSchemeAndHttpHost() . '/' . ltrim((string) $u, '/');
+        };
+
         return [
             'tier_code' => $tier?->code,
             'tier_name' => $tier?->name,
+            'tier_cover_url' => $absUrl($tier?->cover_url),
             'points' => $this->availablePoints($customer),
             'points_balance' => (int) $customer->points,
             'points_expiring_soon' => $expiring['points'],
@@ -669,6 +680,8 @@ class LoyaltyService
                 'min_spent_window' => (int) $t->min_spent_window,
                 'keep_spent_window' => (int) $t->effectiveKeepSpent(),
                 'is_current' => $tier && $t->id === $tier->id,
+                'is_default' => (bool) $t->is_default,
+                'cover_url' => $absUrl($t->cover_url),
             ])->values(),
         ];
     }

@@ -7,6 +7,7 @@ use App\Models\AccountAuditLog;
 use App\Models\Branch;
 use App\Models\User;
 use App\Support\ApprovalActor;
+use App\Support\CredentialLock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -62,6 +63,8 @@ class AdminAccountController extends Controller
             'employee_id' => $u->employee_id,
             'employee_name' => $u->linkedEmployee?->full_name,
             'must_change_password' => (bool) $u->must_change_password,
+            // Đợt 4 mục A: hiện trạng khóa mật khẩu lũy tiến của tài khoản.
+            'credential_locks' => ['password' => CredentialLock::status($u, 'password')],
             'created_at' => $u->created_at?->format('d/m/Y H:i'),
         ];
     }
@@ -186,5 +189,24 @@ class AdminAccountController extends Controller
             ->orderByDesc('id')
             ->paginate(min($request->integer('per_page', 50), 200));
         return response()->json(['success' => true, 'data' => $page]);
+    }
+
+    // Đợt 4 mục A: Chủ Sở Hữu mở khóa tay khóa mật khẩu lũy tiến của tài
+    // khoản quản trị khác (Chủ Sở Hữu tự khóa mình thì chờ hết hạn hoặc
+    // Chủ Sở Hữu khác mở — không tự mở bằng chính tài khoản đang khóa vì
+    // phiên đăng nhập mới không cấp được trong lúc khóa). Ghi vết vào
+    // nhật ký tài khoản + log khóa.
+    public function unlockCredentials(Request $request, int $id): JsonResponse
+    {
+        if ($deny = $this->requireOwner($request)) return $deny;
+        $target = User::findOrFail($id);
+        CredentialLock::unlock($target, 'password', 'user:' . $request->user()->id);
+        $this->audit($request, 'credential_unlocked', $target->id, $target->email,
+            'Mở khóa đăng nhập tài khoản ' . $target->tierLabel() . ' (' . $target->email . ')');
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã mở khóa đăng nhập cho tài khoản.',
+            'data' => $this->serialize($target->fresh()),
+        ]);
     }
 }

@@ -63,12 +63,15 @@ const Icon = ({ name, className = 'w-5 h-5' }) => {
 // Nguyên tắc: không đổi route, chỉ sắp xếp lại menu. "Đối tác tích hợp" ẩn khỏi menu (route giữ).
 const mainMenu = [
     { path: '/admin', label: 'Tổng quan', icon: 'home', perm: 'dashboard.view' },
-    // Nhóm Bán hàng (mới): Hóa đơn + POS + KDS + Bàn
-    { path: '/admin/orders', label: 'Bán hàng', icon: 'receipt', permAny: ['orders.list.view', 'orders.create', 'branches.tables.view'], children: [
+    // Nhóm Bán hàng (mới): Hóa đơn + POS + Bàn (mục Bếp (KDS) đã gỡ khỏi menu 2026-12-08 — màn pha chế sống trong POS hợp nhất, route /kds giữ nguyên)
+    { section: 'VẬN HÀNH' },
+    { path: '/admin/orders', label: 'Bán hàng', icon: 'receipt', permAny: ['orders.list.view', 'orders.create', 'branches.tables.view', 'settings.payments.view', 'settings.general.view', 'finance.transactions.view'], children: [
         { label: 'Hóa đơn', path: '/admin/orders', perm: 'orders.list.view' },
         { label: 'Bán hàng (POS)', path: '/pos', perm: 'orders.create' },
-        { label: 'Bếp (KDS)', path: '/kds', perm: 'orders.list.view' },
+        { label: 'Ca két', path: '/admin/shifts', perm: 'finance.transactions.view' },
         { label: 'Bàn', path: '/admin/tables', perm: 'branches.tables.view' },
+        { label: 'Phương thức thanh toán', path: '/admin/payment-methods', perm: 'settings.payments.view' },
+        { label: 'Mẫu in Bill & Tem', path: '/admin/print-templates', perm: 'settings.general.view' },
     ] },
     // Nhóm Hàng hóa (mới): Mặt hàng + Thực đơn (Hiển thị thành tab trong trang cha)
     { path: '/admin/products', label: 'Hàng hóa', icon: 'tag', permAny: ['products.list.view', 'products.categories.view', 'products.options.view', 'products.menus.view'], children: [
@@ -77,26 +80,52 @@ const mainMenu = [
         { label: 'Nhóm tùy chọn', path: '/admin/option-groups', perm: 'products.options.view' },
         { label: 'Danh sách thực đơn', path: '/admin/menus', perm: 'products.menus.view' },
     ] },
-    { path: '/admin/inventory', label: 'Kho hàng', icon: 'box', permAny: ['inventory.stock.view', 'inventory.inbound.view', 'inventory.purchase.view', 'inventory.outbound.view', 'inventory.transfer.view', 'inventory.stocktake.view', 'inventory.partners.view'], children: [
+    { path: '/admin/inventory', label: 'Kho hàng', icon: 'box', permAny: ['inventory.stock.view', 'inventory.inbound.view', 'inventory.purchase.view', 'inventory.outbound.view', 'inventory.transfer.view', 'inventory.stocktake.view', 'inventory.partners.view', 'settings.general.view'], children: [
         { label: 'Danh sách tồn kho', path: '/admin/inventory', perm: 'inventory.stock.view' },
         { label: 'Nhập kho', path: '/admin/inventory/inbound', perm: 'inventory.inbound.view' },
         { label: 'Đặt hàng', path: '/admin/inventory/purchase-orders', perm: 'inventory.purchase.view' },
         { label: 'Xuất kho', path: '/admin/inventory/outbound', perm: 'inventory.outbound.view' },
         { label: 'Chuyển kho', path: '/admin/inventory/transfer', perm: 'inventory.transfer.view' },
         { label: 'Kiểm kê kho', path: '/admin/inventory/stocktake', perm: 'inventory.stocktake.view' },
+        { label: 'Biến động kho', path: '/admin/inventory/movements', perm: 'inventory.stocktake.view' },
         { label: 'Nhà cung cấp', path: '/admin/suppliers', perm: 'inventory.partners.view' },
+        { label: 'Đơn vị tính', path: '/admin/units', perm: 'settings.general.view' },
+        { label: 'Cấu hình kho', path: '/admin/inventory-settings', perm: 'settings.general.view' },
     ] },
-    { path: '/admin/transactions', label: 'Thu chi', icon: 'wallet', permAny: ['finance.transactions.view', 'finance.categories.view', 'inventory.partners.view'], children: [
+    { path: '/admin/transactions', label: 'Thu chi', icon: 'wallet', permAny: ['finance.transactions.view', 'finance.categories.view', 'inventory.partners.view', 'settings.general.view'], children: [
         { label: 'Danh sách thu chi', path: '/admin/transactions', perm: 'finance.transactions.view' },
         { label: 'Danh mục thu chi', path: '/admin/transaction-categories', perm: 'finance.categories.view' },
         { label: 'Quản lý quỹ', path: '/admin/accounts', perm: 'finance.transactions.view' },
         { label: 'Chi phí trả trước', path: '/admin/prepaid-expenses', perm: 'finance.transactions.view' },
         { label: 'Đối tác', path: '/admin/partners', perm: 'inventory.partners.view' },
+        { label: 'Thuế & giá', path: '/admin/tax-price', perm: 'settings.general.view' },
+    ] },
+    // Nhóm Kênh online (mới): Kênh bán hàng + Zalo Mini App + QR Order (bỏ "Đối tác tích hợp" khỏi menu)
+    { path: '/admin/price-lists', label: 'Kênh online', icon: 'tag', permAny: ['products.prices.view', 'settings.online.view', 'customers.invite.view', 'settings.sapo.view', 'settings.payments.view'], children: [
+        { label: 'Kênh bán hàng', path: '/admin/price-lists', perm: 'products.prices.view' },
+        { label: 'Zalo Mini App — Cấu hình', path: '/admin/online', perm: 'settings.online.view' },
+        { label: 'Zalo Mini App — Mời bạn bè', path: '/admin/online/invite-friends', perm: 'customers.invite.view' },
+        { label: 'Cầu nối Sapo', path: '/admin/sapo', perm: 'settings.sapo.view' },
+        { label: 'QR Order', path: '/admin/qr-order', perm: 'settings.online.view' },
+        { label: 'Giao hàng & phí ship', path: '/admin/delivery-settings', perm: 'settings.online.view' },
+        { label: 'Thanh toán Zalo Mini App', path: '/admin/zalo-payment', perm: 'settings.payments.view' },
+        { label: 'Chính sách — Điều khoản Mini App', path: '/admin/miniapp-policy', perm: 'settings.online.view' },
+    ] },
+    // Nhóm Khách hàng & Khuyến mại (mới)
+    { section: 'NGHIỆP VỤ' },
+    { path: '/admin/customers', label: 'Khách hàng & KM', icon: 'user', permAny: ['customers.list.view', 'customers.tiers.view', 'customers.exchange.view', 'customers.privacy.view', 'products.promotions.view', 'settings.general.view'], children: [
+        { label: 'Danh sách khách hàng', path: '/admin/customers', perm: 'customers.list.view' },
+        { label: 'Thẻ thành viên', path: '/admin/member-tiers', perm: 'customers.tiers.view' },
+        { label: 'Cửa hàng đổi điểm', path: '/admin/point-exchange', perm: 'customers.exchange.view' },
+        { label: 'Yêu cầu quyền riêng tư', path: '/admin/privacy-requests', perm: 'customers.privacy.view' },
+        { label: 'Dữ kiện quá hạn', path: '/admin/privacy-retention', perm: 'customers.privacy.view' },
+        { label: 'Khuyến mại', path: '/admin/promotions', perm: 'products.promotions.view' },
+        { label: 'Chính sách khuyến mại', path: '/admin/promo-policy', perm: 'settings.general.view' },
     ] },
     // Nhóm Nhân sự (gộp): Hồ sơ + Công & Ca + Lương & Kỷ luật
     // Cây phân quyền §2: mục con gác đúng lá; Chủ Chi Nhánh chỉ thấy Bảng
     // lương + Cấu hình Lương (can() đã chặn mọi lá ngoài lương với tầng này).
-    { path: '/admin/staff', label: 'Nhân sự', icon: 'users', permAny: ['staff.employees.view', 'staff.roles.view', 'staff.salary.summary.view', 'staff.salary.detail.view', 'staff.salary.config', 'attendance.grid.view', 'attendance.shifts.view', 'attendance.schedules.view', 'attendance.leaves.view', 'attendance.qr.view', 'staff.violations.view'], children: [
+    { path: '/admin/staff', label: 'Nhân sự', icon: 'users', permAny: ['staff.employees.view', 'staff.roles.view', 'staff.salary.summary.view', 'staff.salary.detail.view', 'staff.salary.config', 'attendance.grid.view', 'attendance.shifts.view', 'attendance.schedules.view', 'attendance.leaves.view', 'attendance.qr.view', 'staff.violations.view', 'settings.secrets.view'], children: [
         { label: 'Danh sách nhân viên', path: '/admin/staff', perm: 'staff.employees.view' },
         { label: 'Chức vụ & phân quyền', path: '/admin/staff/roles', perm: 'staff.roles.view' },
         { label: 'Tài khoản quản trị', path: '/admin/admin-accounts', perm: 'staff.roles.edit', ownerOnly: true },
@@ -105,39 +134,39 @@ const mainMenu = [
         { label: 'Đăng ký & Xếp ca', path: '/admin/attendance/scheduling', perm: 'attendance.schedules.view' },
         { label: 'Yêu cầu nghỉ', path: '/admin/attendance/requests', perm: 'attendance.leaves.view' },
         { label: 'QR chấm công', path: '/admin/attendance/qr', perm: 'attendance.qr.view' },
+        { label: 'QR Nhân viên (Hub)', path: '/admin/staff-qr', perm: 'settings.secrets.view' },
         { label: 'Bảng lương', path: '/admin/staff/salary', permAny: ['staff.salary.summary.view', 'staff.salary.detail.view'] },
         { label: 'Cấu hình Lương', path: '/admin/staff/holiday-policy', perm: 'staff.salary.config' },
         { label: 'Lỗi 3 Chuyên', path: '/admin/attendance/violations', perm: 'staff.violations.view' },
     ] },
-    // Nhóm Khách hàng & Khuyến mại (mới)
-    { path: '/admin/customers', label: 'Khách hàng & KM', icon: 'user', permAny: ['customers.list.view', 'customers.tiers.view', 'customers.exchange.view', 'products.promotions.view'], children: [
-        { label: 'Danh sách khách hàng', path: '/admin/customers', perm: 'customers.list.view' },
-        { label: 'Thẻ thành viên', path: '/admin/member-tiers', perm: 'customers.tiers.view' },
-        { label: 'Cửa hàng đổi điểm', path: '/admin/point-exchange', perm: 'customers.exchange.view' },
-        { label: 'Khuyến mại', path: '/admin/promotions', perm: 'products.promotions.view' },
-    ] },
     // Báo cáo: 1 trang 8 tabs (bỏ 3 submenu trùng, deep-link giữ)
-    { path: '/admin/reports', label: 'Báo cáo', icon: 'chart', permAny: ['reports.overview.view', 'reports.revenue.view', 'reports.pnl.view', 'reports.cash.view', 'reports.inventory.view', 'reports.hr.view', 'reports.operations.view', 'reports.menu.view', 'reports.cancelled.view', 'reports.revenue.export'] },
+    { path: '/admin/reports', label: 'Báo cáo', icon: 'chart', permAny: ['reports.overview.view', 'reports.revenue.view', 'reports.pnl.view', 'reports.cash.view', 'reports.inventory.view', 'reports.hr.view', 'reports.operations.view', 'reports.menu.view', 'reports.cancelled.view', 'reports.customers.view', 'reports.marketing.view', 'reports.revenue.export'] },
     // SPEC R&D (2026-10-21, Đại Vương duyệt NGOẠI LỆ UI-MAP): nhóm cấp 1 riêng "R&D".
-    // Xem = products.rd.view hoặc reports.overview.view (permAny).
-    { path: '/admin/rd', label: 'R&D', icon: 'flask', permAny: ['products.rd.view', 'reports.overview.view'] },
-    // Nhóm Kênh online (mới): Kênh bán hàng + Zalo Mini App + QR Order (bỏ "Đối tác tích hợp" khỏi menu)
-    { path: '/admin/price-lists', label: 'Kênh online', icon: 'tag', permAny: ['products.prices.view', 'settings.online.view', 'customers.invite.view', 'settings.sapo.view'], children: [
-        { label: 'Kênh bán hàng', path: '/admin/price-lists', perm: 'products.prices.view' },
-        { label: 'Zalo Mini App — Cấu hình', path: '/admin/online', perm: 'settings.online.view' },
-        { label: 'Zalo Mini App — Mời bạn bè', path: '/admin/online/invite-friends', perm: 'customers.invite.view' },
-        { label: 'Cầu nối Sapo', path: '/admin/sapo', perm: 'settings.sapo.view' },
-        { label: 'QR Order', path: '/admin/qr-order', perm: 'settings.online.view' },
-    ] },
+    // Đợt 1 khóa cổng quyền (2026-12-11, Đại Vương phán): R&D tách riêng lá
+    // products.rd.view — không đi kèm lá báo cáo tổng quan nữa (thu ngân có
+    // reports.overview.view nhưng không có lá R&D → mục này ẩn với thu ngân).
+    { path: '/admin/rd', label: 'R&D', icon: 'flask', perm: 'products.rd.view' },
 ];
 
 const AdminLayout = ({ children }) => {
     const { user, logout, can, isOwner, isBranchOwner } = useAuth();
-    const { branchId, setBranchId } = useBranch();
+    const { branchId, setBranchId, posCartBranchId } = useBranch();
     const location = useLocation();
     const navigate = useNavigate();
-    const [collapsed, setCollapsed] = useState(false);
+    const [collapsedState, setCollapsed] = useState(false);
+    // Chế độ ngăn kéo cho route POS (Đại Vương phán 2026-11-25): sidebar Admin
+    // ẨN hoàn toàn, bấm hamburger mới trượt ra dạng phủ; trang Admin khác giữ nguyên.
+    const posMode = /^\/(pos|pos-v2|kds)(\/|$)/.test(location.pathname);
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const collapsed = posMode ? false : collapsedState;
     const [mobileOpen, setMobileOpen] = useState(false); // drawer sidebar trên mobile
+    React.useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
+    React.useEffect(() => {
+        if (!posMode) return undefined;
+        const fn = () => setDrawerOpen((v) => !v);
+        window.addEventListener('pos:toggle-drawer', fn);
+        return () => window.removeEventListener('pos:toggle-drawer', fn);
+    }, [posMode]);
     const [openSub, setOpenSub] = useState(null); // path của menu đang mở submenu
     // Gói 18: dropdown chọn chi nhánh
     const [branches, setBranches] = useState([]);
@@ -166,6 +195,20 @@ const AdminLayout = ({ children }) => {
         ? 'Tất cả chi nhánh'
         : (branches.find((b) => String(b.id) === String(branchId))?.name || 'Chi nhánh ' + branchId);
 
+    // Spec giỏ POS gắn CN ca (Đại Vương chốt 2026-12-19): giỏ POS còn
+    // món thì CHẶN đổi CN — không tự xóa giỏ, không hỏi xác nhận xóa.
+    // Giỏ trống (posCartBranchId null) đổi CN bình thường như hiện hành.
+    const pickBranch = (id) => {
+        if (posCartBranchId != null && String(id) !== String(posCartBranchId)) {
+            const cartBranchName = branches.find((b) => String(b.id) === String(posCartBranchId))?.name || 'Chi nhánh ' + posCartBranchId;
+            alert('Giỏ đang có món của ' + cartBranchName + '. Hãy lưu đơn hoặc xóa giỏ trước khi đổi chi nhánh.');
+            setBranchOpen(false);
+            return;
+        }
+        setBranchId(id);
+        setBranchOpen(false);
+    };
+
     // Gói 7d: gắn theme Matcha cho body
     useEffect(() => {
         document.body.classList.add('m-theme');
@@ -186,11 +229,20 @@ const AdminLayout = ({ children }) => {
         return location.pathname === path || location.pathname.startsWith(path + '/');
     };
 
+    // Mục con có mỏ neo (phân bổ Thiết lập): khớp cả pathname + hash
+    const pathMatches = (to) => {
+        const str = String(to);
+        const ix = str.indexOf('#');
+        if (ix < 0) return location.pathname === str;
+        return location.pathname === str.slice(0, ix) && location.hash === str.slice(ix);
+    };
+
     // Gói 7m: kiểm tra có submenu nào đang active không
     const isChildActive = (item) => {
         if (!Array.isArray(item.children)) return false;
         return item.children.some((child) => {
             const to = typeof child === 'string' ? item.path : (child.path || item.path);
+            if (String(to).includes('#')) return pathMatches(to);
             return location.pathname === to || location.pathname.startsWith(to + '/');
         });
     };
@@ -216,9 +268,10 @@ const AdminLayout = ({ children }) => {
                     setOpenSub(expanded && openSub === item.path ? null : item.path);
                 }}
                 title={collapsed ? item.label : undefined}
-                className={`m-nav-item w-full ${active ? 'active' : ''} ${collapsed ? 'justify-center px-0' : ''}`}
+                className={`m-nav-item w-full ${active ? 'has-active' : ''} ${collapsed ? 'justify-center px-0' : ''}`}
             >
-                <Icon name={item.icon} className="w-[18px] h-[18px] shrink-0" />
+                <Icon name={item.icon} className="w-5 h-5 shrink-0" />
+                {!collapsed && active && <span className="m-nav-dot" />}
                 {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
                 {!collapsed && (
                     <Icon
@@ -233,7 +286,7 @@ const AdminLayout = ({ children }) => {
                 title={collapsed ? item.label : undefined}
                 className={`m-nav-item ${active ? 'active' : ''} ${collapsed ? 'justify-center px-0' : ''}`}
             >
-                <Icon name={item.icon} className="w-[18px] h-[18px] shrink-0" />
+                <Icon name={item.icon} className="w-5 h-5 shrink-0" />
                 {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
             </Link>
         );
@@ -242,7 +295,7 @@ const AdminLayout = ({ children }) => {
             <div key={item.path}>
                 {mainRow}
                 {hasSub && expanded && !collapsed && (
-                    <div className="mt-0.5 mb-1 space-y-0.5">
+                    <div className="m-nav-children">
                         {item.children.filter((child) => {
                             // Cây phân quyền §2: mục con ẩn khi thiếu lá của nó;
                             // mục chỉ Owner (Tài khoản quản trị) ẩn với mọi vai khác.
@@ -256,15 +309,15 @@ const AdminLayout = ({ children }) => {
                             // Gói 7l: mục con không thụt vào (tránh nhảy dòng), full-width như mục chính
                             const label = typeof child === 'string' ? child : child.label;
                             const to = typeof child === 'string' ? item.path : (child.path || item.path);
-                            const childActive = location.pathname === to;
+                            const childActive = String(to).includes('#') ? pathMatches(to) : location.pathname === to;
                             return (
                                 <Link
                                     key={label}
                                     to={to}
                                     onClick={() => setMobileOpen(false)}
-                                    className={`m-nav-item ${childActive ? 'active' : ''}`}
+                                    className={`m-nav-child ${childActive ? 'active' : ''}`}
                                 >
-                                    {label}
+                                    <span className="truncate">{label}</span>
                                 </Link>
                             );
                         })}
@@ -274,22 +327,41 @@ const AdminLayout = ({ children }) => {
         );
     };
 
-    const renderMenu = (items) => (
+    const renderMenu = (items) => {
         // Gói 26: ẩn menu theo quyền (mục nào có perm mà không đủ quyền thì ẩn)
         // SPEC R&D: permAny = có ÍT NHẤT 1 quyền trong danh sách là hiện.
-        <div className="space-y-[2px]">{items.filter((it) => (!it.perm || can(it.perm)) && (!it.permAny || it.permAny.some((p) => can(p)))).map(renderItem)}</div>
-    );
+        // Sidebar phân tầng (2026-11-26): nhãn đoạn chỉ hiện khi đoạn còn >= 1 mục hiện;
+        // thu gọn 56px -> nhãn đoạn thành vạch ngăn mảnh.
+        const visible = items.filter((it) => it.section || ((!it.perm || can(it.perm)) && (!it.permAny || it.permAny.some((p) => can(p)))));
+        const out = [];
+        visible.forEach((it, idx) => {
+            if (it.section) {
+                let has = false;
+                for (let j = idx + 1; j < visible.length; j++) { if (visible[j].section) break; has = true; break; }
+                if (!has) return;
+                out.push(collapsed && !posMode
+                    ? <div key={'sec-' + it.section} className="m-nav-secdiv" />
+                    : <div key={'sec-' + it.section} className={'m-nav-sec' + (out.length === 0 ? ' first' : '')}>{it.section}</div>);
+                return;
+            }
+            out.push(renderItem(it));
+        });
+        return <div className="space-y-[2px]">{out}</div>;
+    };
 
     return (
         <div className="flex h-screen" style={{ background: 'var(--m-bg)' }}>
             {/* ============ SIDEBAR ============ */}
             <aside
-                className={`m-sidebar flex flex-col shrink-0 transition-all duration-200 z-40 fixed md:static inset-y-0 left-0 h-screen md:h-auto ${
-                    mobileOpen ? 'translate-x-0' : '-translate-x-full'
-                } md:translate-x-0 w-[240px] ${collapsed ? 'md:w-14' : 'md:w-[216px]'}`}
+                onClickCapture={(e) => { if (posMode && e.target.closest('a')) setDrawerOpen(false); }}
+                className={posMode
+                    ? `m-sidebar flex flex-col shrink-0 transition-all duration-200 z-50 fixed inset-y-0 left-0 h-screen w-[min(320px,85vw)] ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`
+                    : `m-sidebar flex flex-col shrink-0 transition-all duration-200 z-40 fixed md:static inset-y-0 left-0 h-screen md:h-auto ${
+                        mobileOpen ? 'translate-x-0' : '-translate-x-full'
+                    } md:translate-x-0 w-[min(320px,85vw)] ${collapsed ? 'md:w-14' : 'md:w-[320px]'}`}
             >
                 {/* Logo — có brand_logo thì hiện ảnh (giữ tỷ lệ, vừa thanh 56px), chưa có thì giữ chữ như cũ */}
-                <div className="h-[56px] flex items-center justify-center border-b shrink-0" style={{ borderColor: 'var(--m-line)' }}>
+                <div className="h-[56px] flex items-center justify-center border-b shrink-0" style={{ borderColor: 'rgba(174,185,214,.16)' }}>
                     {brandLogo && !logoBroken ? (
                         <img
                             src={brandLogo}
@@ -301,11 +373,11 @@ const AdminLayout = ({ children }) => {
                         />
                     ) : !collapsed ? (
                         <span className="text-[19px] font-extrabold tracking-tight flex items-center gap-2">
-                            <span style={{ color: 'var(--m-primary)' }}>DBOmni</span>
+                            <span style={{ color: '#FFFFFF' }}>DBOmni</span>
                             <span className="m-stamp">POS</span>
                         </span>
                     ) : (
-                        <span className="text-lg font-extrabold" style={{ color: 'var(--m-primary)' }}>D</span>
+                        <span className="text-lg font-extrabold" style={{ color: '#FFFFFF' }}>D</span>
                     )}
                 </div>
 
@@ -315,7 +387,7 @@ const AdminLayout = ({ children }) => {
                         <button
                             onClick={() => setBranchOpen(!branchOpen)}
                             className="m-nav-item w-full justify-between"
-                            style={{ background: 'var(--m-bg-soft)', border: '1px solid var(--m-line)' }}
+                            style={{ background: 'rgba(255,255,255,.08)', border: '1px solid rgba(174,185,214,.25)', color: '#D7DEF2' }}
                         >
                             <span className="truncate font-medium min-w-0">{branchName}</span>
                             <Icon name="chevron" className={`w-3.5 h-3.5 opacity-60 transition-transform ${branchOpen ? '-rotate-90' : 'rotate-90'}`} />
@@ -325,7 +397,7 @@ const AdminLayout = ({ children }) => {
                                 <div className="fixed inset-0 z-30" onClick={() => setBranchOpen(false)} />
                                 <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-lg overflow-hidden shadow-xl max-h-64 overflow-y-auto" style={{ background: '#fff', border: '1px solid var(--m-line)' }}>
                                     <button
-                                        onClick={() => { setBranchId('0'); setBranchOpen(false); }}
+                                        onClick={() => pickBranch('0')}
                                         className={`w-full text-left px-3 py-2 text-[13px] hover:bg-gray-50 ${branchId === '0' ? 'font-bold' : ''}`}
                                         style={{ color: branchId === '0' ? 'var(--m-primary)' : 'var(--m-ink)' }}
                                     >
@@ -334,7 +406,7 @@ const AdminLayout = ({ children }) => {
                                     {branches.map((b) => (
                                         <button
                                             key={b.id}
-                                            onClick={() => { setBranchId(b.id); setBranchOpen(false); }}
+                                            onClick={() => pickBranch(b.id)}
                                             className={`w-full text-left px-3 py-2 text-[13px] hover:bg-gray-50 ${String(branchId) === String(b.id) ? 'font-bold' : ''}`}
                                             style={{ color: String(branchId) === String(b.id) ? 'var(--m-primary)' : 'var(--m-ink)' }}
                                         >
@@ -346,7 +418,7 @@ const AdminLayout = ({ children }) => {
                         )}
                     </div>
                 ) : (
-                    <div className="mx-auto mt-2.5 w-8 h-8 rounded-lg" style={{ background: 'var(--m-bg-soft)', border: '1px solid var(--m-line)' }} />
+                    <div className="mx-auto mt-2.5 w-8 h-8 rounded-lg" style={{ background: 'rgba(255,255,255,.08)', border: '1px solid rgba(174,185,214,.25)', color: '#D7DEF2' }} />
                 )}
 
                 {/* Menu */}
@@ -355,22 +427,30 @@ const AdminLayout = ({ children }) => {
                 </nav>
 
                 {/* Thiết lập (đáy) — hiện khi có bất kỳ lá settings.*.view nào */}
-                <div className="p-2.5 border-t" style={{ borderColor: 'var(--m-line)' }}>
-                    {['settings.general.view', 'settings.online.view', 'settings.payments.view', 'settings.sapo.view', 'settings.secrets.view'].some((p) => can(p)) && renderItem({ path: '/admin/settings', label: 'Thiết lập', icon: 'gear' })}
+                <div className="p-2.5 border-t" style={{ borderColor: 'rgba(174,185,214,.16)' }}>
+                    {['settings.general.view', 'settings.online.view', 'settings.payments.view', 'settings.sapo.view', 'settings.secrets.view'].some((p) => can(p)) && (<>
+                        {collapsed && !posMode ? <div className="m-nav-secdiv" /> : <div className="m-nav-sec first">HỆ THỐNG</div>}
+                        {renderItem({ path: '/admin/settings', label: 'Thiết lập', icon: 'gear' })}
+                    </>)}
                 </div>
             </aside>
             {mobileOpen && (
                 <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={() => setMobileOpen(false)} />
             )}
+            {posMode && drawerOpen && (
+                <div className="fixed inset-0 bg-black/40 z-40" onClick={() => setDrawerOpen(false)} />
+            )}
 
             {/* ============ MAIN ============ */}
             <div className="flex-1 flex flex-col min-w-0">
                 {/* Topbar */}
+                {!posMode && (
                 <header className="m-topbar h-[56px] flex items-center justify-between px-4 shrink-0 z-10">
                     <div className="flex items-center gap-2.5">
                         <button
                             onClick={() => {
-                                if (window.innerWidth < 768) setMobileOpen((v) => !v);
+                                if (posMode) setDrawerOpen((v) => !v);
+                                else if (window.innerWidth < 768) setMobileOpen((v) => !v);
                                 else setCollapsed(!collapsed);
                             }}
                             className="p-1.5 rounded-lg text-white/80 hover:bg-white/10 min-w-[44px] min-h-[44px] flex items-center justify-center"
@@ -405,6 +485,7 @@ const AdminLayout = ({ children }) => {
                         </button>
                     </div>
                 </header>
+                )}
 
                 {sessionExpired && (
                     <div style={{ background: '#fef2f2', borderBottom: '1px solid #fecaca', color: '#b91c1c', padding: '10px 16px', fontSize: 13, fontWeight: 600 }}>

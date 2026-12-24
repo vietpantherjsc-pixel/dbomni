@@ -66,6 +66,33 @@ class VoucherController extends Controller
     }
 
     /**
+     * GET /vouchers/lookup?code=XXX — tra 1 mã voucher tại POS (Đợt 1 khóa
+     * cổng quyền 2026-12-11): endpoint tối thiểu gác orders.create thay cho
+     * việc mở danh sách /vouchers (products.vouchers.view) cho thu ngân.
+     * Chỉ trả trường POS cần để kiểm tra + áp mã; không lộ danh sách/lịch sử.
+     */
+    public function lookup(Request $request): JsonResponse
+    {
+        $code = strtoupper(trim((string) $request->query('code', '')));
+        $v = $code === '' ? null : Voucher::whereRaw('UPPER(code) = ?', [$code])->first();
+        if (!$v) {
+            return response()->json(['success' => true, 'data' => null]);
+        }
+        return response()->json(['success' => true, 'data' => [
+            'code' => $v->code,
+            'is_active' => (bool) $v->is_active,
+            'starts_at' => $v->starts_at,
+            'expires_at' => $v->expires_at,
+            'usage_limit' => $v->usage_limit,
+            'used_count' => $v->used_count,
+            'min_order_amount' => $v->min_order_amount,
+            'type' => $v->type,
+            'value' => $v->value,
+            'max_discount_amount' => $v->max_discount_amount,
+        ]]);
+    }
+
+    /**
      * GET /vouchers/{id} — chi tiết 1 voucher.
      */
     public function show(int $id): JsonResponse

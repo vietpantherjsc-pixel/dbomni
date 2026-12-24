@@ -277,7 +277,12 @@ class DeliveryService
             return;
         }
         try {
-            app(\App\Services\OnlinePaymentConfirmer::class)->confirm($order->fresh());
+            $confirmed = app(\App\Services\OnlinePaymentConfirmer::class)->confirm($order->fresh());
+            // Đợt 2 (2026-12-12): mốc tài xế ứng tiền thu hộ là mốc thu
+            // tiền thật — gắn ca đang mở ngay tại đây (dòng COD thu hộ,
+            // không vào tiền mặt két). Không có ca mở → để trống, gắn bù
+            // ở lần đổi trạng thái kế tiếp (updateStatus, đơn đã paid).
+            \App\Support\ShiftGate::attachAtPayment($confirmed);
             Log::info('[Delivery] Đã xác nhận thu hộ tại mốc lấy hàng', ['order' => $order->code]);
         } catch (\Throwable $e) {
             Log::warning('[Delivery] Xác nhận thu hộ tại mốc lấy hàng thất bại', [
@@ -502,6 +507,20 @@ class DeliveryService
                 'event' => 'delivery.failed',
                 'payload' => ['reason' => $extra['reason'] ?? $extra['failure_reason'] ?? null],
             ]);
+            // Vá khẩn Checkout SDK 21/12/2026: COD giao thất bại là kết
+            // cục thất bại của giao dịch SDK → báo −1 về Zalo (trước đây
+            // thiếu → giao dịch treo "Đang chờ kết quả"). Fail-soft; nếu
+            // quán giao lại thành công sau đó, điểm hoàn thành báo 1 đè.
+            if ($order->online_channel === 'zalo' && $order->pay_channel === 'COD'
+                && !empty($order->pay_sdk_order_id)) {
+                try {
+                    app(\App\Services\ZaloPaymentService::class)->updateOrderStatus($order, 'failed');
+                } catch (\Throwable $e) {
+                    Log::warning('[Delivery] Báo failed về Checkout SDK thất bại', [
+                        'order' => $order->code, 'msg' => $e->getMessage(),
+                    ]);
+                }
+            }
         }
 
         // Spec KDS book ship mục 2: delivered → lật đơn completed (1 chỗ chung)

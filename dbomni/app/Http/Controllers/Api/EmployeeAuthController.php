@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
+use App\Support\CredentialLock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -14,10 +15,11 @@ use Illuminate\Support\Str;
 // Gói 60 (2026-10-15): trả về danh sách chi nhánh được phân công (CN chính + branch_employee).
 class EmployeeAuthController extends Controller
 {
-    // Audit 2026-10-23 A3-3/BM-05: khóa PIN theo NV — sai 5 lần -> khóa 15 phút.
-    // Áp cho MỌI endpoint nhận PIN (qr-login, phone-login, pin-verify).
-    private const PIN_MAX_FAILS = 5;
-    private const PIN_LOCK_MINUTES = 15;
+    // Đợt 4 mục A: khóa PIN theo NV đi qua bộ máy khóa LŨY TIẾN dùng chung
+    // (CredentialLock, trạng thái ở DB cột pin_* — thay bộ đếm Cache cố
+    // định 15 phút của audit 2026-10-23). Sai 5 lần → khóa leo thang
+    // 5'→15'→60'→trần 4 giờ theo số lần khóa trong 24h. Áp cho MỌI
+    // endpoint nhận PIN (qr-login, phone-login, pin-verify + step-up).
 
     // Đợt fix rà soát VPS (S5): danh sách bề mặt đăng nhập SĐT+PIN — mỗi bề mặt
     // một TÊN token riêng, đăng nhập ở bề mặt này chỉ thu hồi token cùng tên
@@ -28,36 +30,31 @@ class EmployeeAuthController extends Controller
 
     private function pinLocked(Employee $emp): bool
     {
-        return Cache::has('pin_lock:' . $emp->id);
+        return CredentialLock::isLocked($emp, 'pin');
     }
 
-    private function registerPinFailure(Employee $emp): void
+    private function registerPinFailure(Employee $emp, string $gate, ?string $ip): void
     {
-        $key = 'pin_fails:' . $emp->id;
-        $fails = (int) Cache::get($key, 0) + 1;
-        Cache::put($key, $fails, now()->addMinutes(self::PIN_LOCK_MINUTES));
-        if ($fails >= self::PIN_MAX_FAILS) {
-            Cache::put('pin_lock:' . $emp->id, 1, now()->addMinutes(self::PIN_LOCK_MINUTES));
-            Cache::forget($key);
-        }
+        CredentialLock::registerFailure($emp, 'pin', $gate, $ip);
     }
 
     private function clearPinFailures(Employee $emp): void
     {
-        Cache::forget('pin_fails:' . $emp->id);
-        Cache::forget('pin_lock:' . $emp->id);
+        CredentialLock::clearFailures($emp, 'pin');
     }
 
-    private function pinLockResponse(): JsonResponse
+    // Bề mặt nội bộ đã định danh (NV thật đang thao tác tại quán/Hub): giữ
+    // câu rõ ràng kèm thời gian chờ thật của bậc khóa hiện tại.
+    private function pinLockResponse(Employee $emp): JsonResponse
     {
-        return response()->json(['success' => false, 'message' => 'Tài khoản tạm khóa do nhập sai PIN nhiều lần. Vui lòng thử lại sau ' . self::PIN_LOCK_MINUTES . ' phút hoặc liên hệ quản lý.'], 423);
+        $minutes = CredentialLock::remainingMinutes($emp, 'pin');
+        return response()->json(['success' => false, 'code' => 'pin_locked', 'error' => 'pin_locked', 'message' => 'Tài khoản tạm khóa do nhập sai PIN nhiều lần. Vui lòng thử lại sau ' . $minutes . ' phút hoặc liên hệ quản lý để mở khóa.'], 423);
     }
 
-    // Gói #102 (2026-11-07, spec-mat-khau-dang-nhap-lan-dau-nhan-vien): khóa
-    // chống dò MẬT KHẨU ở cổng phone-login — bộ đếm Cache RIÊNG với bộ đếm
-    // PIN (mục 3 + 4.2 của spec: khóa PIN không khóa mật khẩu và ngược lại).
-    private const PW_MAX_FAILS = 5;
-    private const PW_LOCK_MINUTES = 15;
+    // Gói #102 (2026-11-07): khóa chống dò MẬT KHẨU NV tách riêng với khóa
+    // PIN (khóa PIN không khóa mật khẩu và ngược lại). Đợt 4 mục A: cùng bộ
+    // máy lũy tiến CredentialLock, trạng thái DB cột pw_*; dùng chung cho
+    // phone-login, /employee/login và nhánh NV của /login.
     // Mật khẩu tạm do quản lý cấp sống 72 giờ (mục 1.1/4.2) — mốc tính là
     // password_reset_at (cả tạo NV lẫn cấp lại đều ghi mốc này).
     private const TEMP_PASSWORD_HOURS = 72;
@@ -66,35 +63,29 @@ class EmployeeAuthController extends Controller
 
     private function pwLocked(Employee $emp): bool
     {
-        return Cache::has('pw_lock:' . $emp->id);
+        return CredentialLock::isLocked($emp, 'pw');
     }
 
-    private function registerPwFailure(Employee $emp): void
+    private function registerPwFailure(Employee $emp, string $gate, ?string $ip): void
     {
-        $key = 'pw_fails:' . $emp->id;
-        $fails = (int) Cache::get($key, 0) + 1;
-        Cache::put($key, $fails, now()->addMinutes(self::PW_LOCK_MINUTES));
-        if ($fails >= self::PW_MAX_FAILS) {
-            Cache::put('pw_lock:' . $emp->id, 1, now()->addMinutes(self::PW_LOCK_MINUTES));
-            Cache::forget($key);
-        }
+        CredentialLock::registerFailure($emp, 'pw', $gate, $ip);
     }
 
     private function clearPwFailures(Employee $emp): void
     {
-        Cache::forget('pw_fails:' . $emp->id);
-        Cache::forget('pw_lock:' . $emp->id);
+        CredentialLock::clearFailures($emp, 'pw');
     }
 
-    private function pwLockResponse(): JsonResponse
+    private function pwLockResponse(Employee $emp): JsonResponse
     {
-        return response()->json(['success' => false, 'message' => 'Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau ' . self::PW_LOCK_MINUTES . ' phút hoặc liên hệ quản lý.'], 423);
+        $minutes = CredentialLock::remainingMinutes($emp, 'pw');
+        return response()->json(['success' => false, 'code' => 'password_locked', 'error' => 'password_locked', 'message' => 'Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau ' . $minutes . ' phút hoặc liên hệ quản lý để mở khóa.'], 423);
     }
 
     // Spec #102 mục 4.2: thông báo lỗi GỘP 3 yếu tố — không lộ yếu tố nào sai.
     private function mergedLoginFailResponse(): JsonResponse
     {
-        return response()->json(['success' => false, 'message' => 'SĐT, PIN hoặc mật khẩu không đúng.'], 401);
+        return response()->json(['success' => false, 'code' => 'invalid_credentials', 'error' => 'invalid_credentials', 'message' => 'SĐT, PIN hoặc mật khẩu không đúng.'], 401);
     }
 
     private function tempPasswordExpired(Employee $emp): bool
@@ -127,13 +118,29 @@ class EmployeeAuthController extends Controller
             'password' => 'required|string',
         ]);
 
+        // Đợt 4 mục A: cổng username/mật khẩu nối cùng bộ đếm khóa mật
+        // khẩu NV (pw_*) với phone-login + chiều IP chống dò rải. Câu báo
+        // gộp một câu cho sai/khóa/không tồn tại — không lộ tài khoản có
+        // tồn tại hay đang khóa.
+        $fail = fn () => response()->json(['success' => false, 'code' => 'invalid_credentials', 'error' => 'invalid_credentials', 'message' => CredentialLock::PUBLIC_FAIL_MESSAGE], 401);
+        if (CredentialLock::ipBlocked('admin_login', $request->ip())) {
+            return $fail();
+        }
         $emp = Employee::with(['role:id,name,permissions', 'branch:id,name', 'branches:id,name'])
             ->where('username', $request->string('username'))
             ->first();
 
-        if (!$emp || !$emp->is_active || !$emp->password || !Hash::check($request->string('password'), $emp->password)) {
-            return response()->json(['success' => false, 'message' => 'Tên đăng nhập hoặc mật khẩu không chính xác.'], 401);
+        if ($emp && $emp->is_active && $this->pwLocked($emp)) {
+            return $fail();
         }
+        if (!$emp || !$emp->is_active || !$emp->password || !Hash::check($request->string('password'), $emp->password)) {
+            CredentialLock::registerIpFailure('admin_login', $request->ip());
+            if ($emp && $emp->is_active && $emp->password) {
+                $this->registerPwFailure($emp, 'employee_login', $request->ip());
+            }
+            return $fail();
+        }
+        $this->clearPwFailures($emp);
 
         // S5: như nhánh NV của AuthController — chỉ thu hồi phiên Admin 'employee_token',
         // không giết phiên các bề mặt NV khác (Hub/chấm công/đăng ký ca...).
@@ -169,6 +176,7 @@ class EmployeeAuthController extends Controller
             'phone' => 'nullable|string',
             'username' => 'nullable|string',
             'purpose' => 'nullable|in:approval,stocktake_confirm,production', // Gói "Chờ duyệt trên Hub" (2026-10-21) + gói phiên Hub 2026-11-05: PIN step-up chốt kiểm kê / sản xuất
+            'branch_id' => 'nullable|integer', // Đợt 4 mục A: CN phiên POS để đếm PIN-only theo (IP + CN)
         ]);
 
         // Gói "Chờ duyệt trên Hub" (2026-10-21, mục 5b spec): xác nhận PIN của chính NV
@@ -179,11 +187,11 @@ class EmployeeAuthController extends Controller
                 return response()->json(['success' => false, 'message' => 'Chỉ nhân viên mới dùng chức năng này.'], 403);
             }
             if ($this->pinLocked($actor)) {
-                return $this->pinLockResponse();
+                return $this->pinLockResponse($actor);
             }
-            if (!Hash::check($v['pin_code'], (string) $actor->pin_code)) {
-                $this->registerPinFailure($actor);
-                return response()->json(['success' => false, 'message' => 'Mã PIN không đúng.'], 401);
+            if (!\App\Support\PinHash::check($v['pin_code'], (string) $actor->pin_code)) {
+                $this->registerPinFailure($actor, 'pin_verify_approval', $request->ip());
+                return response()->json(['success' => false, 'code' => 'pin_invalid', 'error' => 'pin_invalid', 'message' => 'Mã PIN không đúng, vui lòng nhập lại.'], 422); // Vá 2026-12-19: sai PIN step-up không phải hết phiên — 401 làm client đăng xuất + mất dữ liệu đang nhập
             }
             $this->clearPinFailures($actor);
             $token = Str::random(40);
@@ -201,11 +209,11 @@ class EmployeeAuthController extends Controller
                 return response()->json(['success' => false, 'message' => 'Chỉ nhân viên mới dùng chức năng này.'], 403);
             }
             if ($this->pinLocked($actor)) {
-                return $this->pinLockResponse();
+                return $this->pinLockResponse($actor);
             }
-            if (!Hash::check($v['pin_code'], (string) $actor->pin_code)) {
-                $this->registerPinFailure($actor);
-                return response()->json(['success' => false, 'message' => 'Mã PIN không đúng.'], 401);
+            if (!\App\Support\PinHash::check($v['pin_code'], (string) $actor->pin_code)) {
+                $this->registerPinFailure($actor, 'pin_verify_' . $v['purpose'], $request->ip());
+                return response()->json(['success' => false, 'code' => 'pin_invalid', 'error' => 'pin_invalid', 'message' => 'Mã PIN không đúng, vui lòng nhập lại.'], 422); // Vá 2026-12-19: sai PIN step-up không phải hết phiên — 401 làm client đăng xuất + mất dữ liệu đang nhập
             }
             $this->clearPinFailures($actor);
             $token = Str::random(40);
@@ -224,32 +232,45 @@ class EmployeeAuthController extends Controller
             }
             $candidate = $q->first();
             if ($candidate && $this->pinLocked($candidate)) {
-                return $this->pinLockResponse();
+                return $this->pinLockResponse($candidate);
             }
-            if ($candidate && Hash::check($v['pin_code'], (string) $candidate->pin_code)) {
+            if ($candidate && \App\Support\PinHash::check($v['pin_code'], (string) $candidate->pin_code)) {
                 $emp = $candidate;
                 $this->clearPinFailures($candidate);
             } elseif ($candidate) {
-                $this->registerPinFailure($candidate);
+                $this->registerPinFailure($candidate, 'pin_verify', $request->ip());
             }
         } else {
-            // POS đăng nhập nhanh chỉ bằng PIN: duyệt NV đang hoạt động rồi Hash::check
-            // (route đã throttle:10,1 nên không dò được; số NV quán cà phê nhỏ nên đủ nhanh)
+            // POS đăng nhập nhanh chỉ bằng PIN: duyệt NV đang hoạt động rồi
+            // Hash::check. Đợt 4 mục A: PIN sai không khớp NV nào trước đây
+            // không tăng bộ đếm nào (ngân sách dò ~14.400 lần/ngày/IP) —
+            // nay đếm theo (IP máy + CN phiên nếu client khai): 10 lần sai
+            // không khớp ai/15' → tạm dừng PIN-only từ IP đó 15'; NV vẫn
+            // đăng nhập bằng SĐT+PIN được, NV khác cùng máy không bị khóa
+            // tài khoản.
+            $pinOnlyBranchId = !empty($v['branch_id']) ? (int) $v['branch_id'] : null;
+            if (CredentialLock::pinOnlyBlocked($request->ip(), $pinOnlyBranchId)) {
+                return response()->json(['success' => false, 'code' => 'pin_invalid', 'error' => 'pin_invalid', 'message' => 'Quá nhiều lần nhập sai PIN trên máy này. Vui lòng đăng nhập bằng SĐT + PIN hoặc thử lại sau ít phút.'], 423);
+            }
             $candidates = Employee::with(['role:id,name', 'branch:id,name', 'branches:id,name'])->where('is_active', true)->get();
             foreach ($candidates as $candidate) {
-                if (Hash::check($v['pin_code'], (string) $candidate->pin_code)) {
+                if (\App\Support\PinHash::check($v['pin_code'], (string) $candidate->pin_code)) {
                     if ($this->pinLocked($candidate)) {
-                        return $this->pinLockResponse();
+                        return $this->pinLockResponse($candidate);
                     }
                     $emp = $candidate;
                     $this->clearPinFailures($candidate);
+                    CredentialLock::clearPinOnlyFailures($request->ip(), $pinOnlyBranchId);
                     break;
                 }
+            }
+            if (!$emp) {
+                CredentialLock::registerPinOnlyFailure($request->ip(), $pinOnlyBranchId);
             }
         }
 
         if (!$emp) {
-            return response()->json(['success' => false, 'message' => 'Mã PIN không đúng.'], 401);
+            return response()->json(['success' => false, 'code' => 'pin_invalid', 'error' => 'pin_invalid', 'message' => 'Mã PIN không đúng.'], 401);
         }
 
         return response()->json([
@@ -283,7 +304,7 @@ class EmployeeAuthController extends Controller
         // kênh qr-login của CN đó từ IP đó 15 phút.
         $scanKey = 'pin_fails_qr:' . $branch->id . ':' . $request->ip();
         if ((int) Cache::get($scanKey, 0) >= 10) {
-            return response()->json(['success' => false, 'message' => 'Quá nhiều lần nhập sai PIN tại chi nhánh này. Vui lòng thử lại sau ' . self::PIN_LOCK_MINUTES . ' phút.'], 423);
+            return response()->json(['success' => false, 'message' => 'Quá nhiều lần nhập sai PIN tại chi nhánh này. Vui lòng thử lại sau ' . CredentialLock::PIN_ONLY_WINDOW_MINUTES . ' phút.'], 423);
         }
         // Audit 2026-10-23 BM-05: CHỈ duyệt NV thuộc CN của QR (CN chính hoặc
         // được phân công) — trước đây quét toàn hệ thống.
@@ -291,13 +312,13 @@ class EmployeeAuthController extends Controller
             ->where(fn ($q) => $q->where('branch_id', $branch->id)
                 ->orWhereHas('branches', fn ($qq) => $qq->where('branches.id', $branch->id)))
             ->get()
-            ->first(fn ($e) => $e->pin_code && Hash::check($v['pin_code'], $e->pin_code));
+            ->first(fn ($e) => $e->pin_code && \App\Support\PinHash::check($v['pin_code'], (string) $e->pin_code));
         if (!$emp) {
-            Cache::put($scanKey, (int) Cache::get($scanKey, 0) + 1, now()->addMinutes(self::PIN_LOCK_MINUTES));
-            return response()->json(['success' => false, 'message' => 'Mã PIN không đúng.'], 401);
+            Cache::put($scanKey, (int) Cache::get($scanKey, 0) + 1, now()->addMinutes(CredentialLock::PIN_ONLY_WINDOW_MINUTES));
+            return response()->json(['success' => false, 'code' => 'pin_invalid', 'error' => 'pin_invalid', 'message' => 'Mã PIN không đúng.'], 401);
         }
         if ($this->pinLocked($emp)) {
-            return $this->pinLockResponse();
+            return $this->pinLockResponse($emp);
         }
         $this->clearPinFailures($emp);
         return $this->issueEmployeeToken($emp, 'attendance');
@@ -323,13 +344,13 @@ class EmployeeAuthController extends Controller
             ->where('phone', $v['phone'])
             ->where('is_active', true)->first();
         if ($emp && $this->pinLocked($emp)) {
-            return $this->pinLockResponse();
+            return $this->pinLockResponse($emp);
         }
         if ($emp && $this->pwLocked($emp)) {
-            return $this->pwLockResponse();
+            return $this->pwLockResponse($emp);
         }
-        if (!$emp || !$emp->pin_code || !Hash::check($v['pin_code'], $emp->pin_code)) {
-            if ($emp) $this->registerPinFailure($emp);
+        if (!$emp || !$emp->pin_code || !\App\Support\PinHash::check($v['pin_code'], (string) $emp->pin_code)) {
+            if ($emp) $this->registerPinFailure($emp, 'phone_login', $request->ip());
             return $this->mergedLoginFailResponse(); // Gói #102: lỗi gộp 3 yếu tố, không lộ yếu tố nào sai
         }
         $this->clearPinFailures($emp);
@@ -349,7 +370,7 @@ class EmployeeAuthController extends Controller
             return $this->mergedLoginFailResponse(); // Q8b: thiếu trường → không tính bộ đếm
         }
         if (!Hash::check($givenPassword, $emp->password)) {
-            $this->registerPwFailure($emp);
+            $this->registerPwFailure($emp, 'phone_login', $request->ip());
             return $this->mergedLoginFailResponse();
         }
         if ($this->tempPasswordExpired($emp)) {
@@ -481,11 +502,11 @@ class EmployeeAuthController extends Controller
             return response()->json(['success' => false, 'message' => 'Tài khoản đã có mật khẩu. Nếu quên mật khẩu, liên hệ quản lý để được cấp lại.'], 422);
         }
         if ($this->pinLocked($actor)) {
-            return $this->pinLockResponse();
+            return $this->pinLockResponse($actor);
         }
-        if (!$actor->pin_code || !Hash::check($v['pin_code'], $actor->pin_code)) {
-            $this->registerPinFailure($actor);
-            return response()->json(['success' => false, 'message' => 'Mã PIN không đúng.'], 401);
+        if (!$actor->pin_code || !\App\Support\PinHash::check($v['pin_code'], (string) $actor->pin_code)) {
+            $this->registerPinFailure($actor, 'setup_password', $request->ip());
+            return response()->json(['success' => false, 'code' => 'pin_invalid', 'error' => 'pin_invalid', 'message' => 'Mã PIN không đúng.'], 401);
         }
         $this->clearPinFailures($actor);
         $actor->password = $v['new_password']; // cast 'hashed' tự hash

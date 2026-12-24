@@ -33,17 +33,17 @@ const ORDER_TYPE_LABELS_FB = { takeaway: 'Mang đi', delivery: 'Giao hàng', din
 const statusPill = (status) => {
     switch (status) {
         case 'completed':
-            return <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-green-50 text-green-700 border border-green-200">Hoàn thành</span>;
+            return <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium bg-green-50 text-green-700 border border-green-200">Hoàn thành</span>;
         case 'cancelled':
-            return <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-red-50 text-red-600 border border-red-200">Đã hủy</span>;
+            return <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium bg-red-50 text-red-600 border border-red-200">Đã hủy</span>;
         case 'held':
-            return <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-amber-50 text-amber-700 border border-amber-200">Đang lưu</span>;
+            return <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium bg-amber-50 text-amber-700 border border-amber-200">Đang lưu</span>;
         case 'processing':
             // Sổ #32: sau xác nhận tiền, backend đặt status='processing' (vào KDS
             // pha chế) — trước đây rơi vào default "Đang xử lý" nên nhãn không đổi.
-            return <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-orange-50 text-orange-700 border border-orange-200">Đang pha chế</span>;
+            return <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium bg-orange-50 text-orange-700 border border-orange-200">Đang pha chế</span>;
         default:
-            return <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-blue-50 text-blue-700 border border-blue-200">Đang xử lý</span>;
+            return <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium bg-blue-50 text-blue-700 border border-blue-200">Đang xử lý</span>;
     }
 };
 
@@ -286,7 +286,7 @@ const Orders = () => {
                                     onClick={() => handleTab(t.key)}
                                     className={`px-3 py-3 text-[13px] whitespace-nowrap border-b-2 -mb-px transition-colors ${
                                         tab === t.key
-                                            ? 'border-[#24305E] text-[#24305E] font-medium'
+                                            ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]'
                                             : 'border-transparent text-gray-500 hover:text-gray-800'
                                     }`}
                                 >
@@ -466,7 +466,7 @@ const Orders = () => {
                                 <button
                                     disabled={page <= 1}
                                     onClick={() => setPage(page - 1)}
-                                    className="px-3 py-1.5 border border-gray-300 rounded disabled:opacity-40 hover:bg-gray-50"
+                                    className="px-3 py-1.5 border border-gray-300 rounded disabled:opacity-40 hover:bg-gray-50 min-h-[36px]"
                                 >
                                     ‹ Trước
                                 </button>
@@ -476,7 +476,7 @@ const Orders = () => {
                                 <button
                                     disabled={page >= pagination.last_page}
                                     onClick={() => setPage(page + 1)}
-                                    className="px-3 py-1.5 border border-gray-300 rounded disabled:opacity-40 hover:bg-gray-50"
+                                    className="px-3 py-1.5 border border-gray-300 rounded disabled:opacity-40 hover:bg-gray-50 min-h-[36px]"
                                 >
                                     Sau ›
                                 </button>
@@ -502,7 +502,7 @@ const Orders = () => {
                             <h3 className="font-bold text-[15px] text-gray-800">
                                 #{selected.code} <span className="font-normal text-gray-500">· Doanh thu {Number(selected.total_amount).toLocaleString('vi-VN')}đ</span>
                             </h3>
-                            <button onClick={() => setSelected(null)} className="w-10 h-10 shrink-0 rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200" title="Đóng">✕</button>
+                            <button onClick={() => setSelected(null)} className="w-10 h-10 shrink-0 rounded-[2px] bg-gray-100 text-gray-500 hover:bg-gray-200" title="Đóng">✕</button>
                         </div>
                         <div className="px-5 py-4 text-[13px]">
                             {/* Gói 60: thông tin giao hàng */}
@@ -511,7 +511,7 @@ const Orders = () => {
                                     <div className="font-bold text-gray-800 mb-1.5">
                                         {selected.delivery_provider === 'ahamove' ? 'AhaMove' : selected.delivery_provider === 'manual' ? 'Quán tự giao' : 'Lalamove'}
                                         {selected.delivery_failover_from && (
-                                            <span className="ml-2 text-[11px] font-medium bg-amber-100 text-amber-700 border border-amber-300 rounded-full px-2 py-0.5">
+                                            <span className="ml-2 text-[11px] font-medium bg-amber-100 text-amber-700 border border-amber-300 rounded-[2px] px-2 py-0.5">
                                                 Failover từ {selected.delivery_failover_from === 'ahamove' ? 'AhaMove' : 'Lalamove'}
                                             </span>
                                         )}
@@ -524,7 +524,7 @@ const Orders = () => {
                                         {/* Spec KDS book ship mục 5.5: địa chỉ + điểm ghim ĐÃ GỬI HÃNG — căn cứ đối soát khi khiếu nại giao sai điểm */}
                                         {selected.delivery_address && <div className="flex justify-between gap-3"><span>Địa chỉ đã gửi hãng</span><span className="text-right">{selected.delivery_address}</span></div>}
                                         {/* Gói geocode lai NDAMaps (2026-11-13 mục 3.3): chỉ nguồn ndamaps_forward mới hiện huy hiệu — điểm cứu cánh là điểm cần mắt người soi lại phí nhất (ca CN1 trong hồ sơ đo: bản ghi sai cùng tỉnh vẫn lọt kỷ luật lọc). */}
-                                        {selected.dropoff_source === 'ndamaps_forward' && <div className="flex justify-between gap-3"><span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700">⚠ Điểm từ đường dự phòng — kiểm lại phí</span><span /></div>}
+                                        {selected.dropoff_source === 'ndamaps_forward' && <div className="flex justify-between gap-3"><span className="inline-flex items-center rounded-[2px] bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700">⚠ Điểm từ đường dự phòng — kiểm lại phí</span><span /></div>}
                                         {selected.delivery_dropoff_lat && <div className="flex justify-between"><span>Điểm ghim</span><span className="font-mono">{Number(selected.delivery_dropoff_lat).toFixed(5)}, {Number(selected.delivery_dropoff_lng).toFixed(5)}{selected.pin_corrected && <span className="ml-1 text-amber-600 font-bold">· Đã đính chính tại quán</span>}</span></div>}
                                         {selected.delivery_failure_reason && <div className="flex justify-between"><span>Lý do giao thất bại</span><span className="text-red-600 font-semibold">{selected.delivery_failure_reason}</span></div>}
                                     </div>
@@ -538,7 +538,7 @@ const Orders = () => {
                                                     fetchOrders(); setSelected(null);
                                                 } catch (e) { alert(e.response?.data?.error || e.response?.data?.message || 'Thất bại'); }
                                             }}
-                                            className="mt-2 text-[12px] bg-blue-600 text-white rounded px-3 py-1.5 font-medium"
+                                            className="mt-2 text-[12px] bg-blue-600 text-white rounded px-3 py-1.5 font-medium min-h-[36px]"
                                         >
                                             Thử tạo lại đơn hãng
                                         </button>
@@ -627,6 +627,22 @@ const Orders = () => {
                                 )}
                                 <div className="flex justify-between"><span className="text-gray-600">Thời gian</span><span>{fmtDateTime(selected.created_at)}</span></div>
                                 <div className="flex justify-between"><span className="text-gray-600">Thanh toán</span><span>{PAYMENT_LABELS[selected.payment_method] || selected.payment_method}</span></div>
+                                {/* Spec delta ca két (2026-12-08) mục 2.4: vết đổi phương thức thanh toán tại quầy */}
+                                {Array.isArray(selected.payment_method_history) && selected.payment_method_history.length > 0 && (
+                                    <div>
+                                        <div className="text-gray-600 mb-1">Lịch sử đổi phương thức</div>
+                                        <div className="space-y-1">
+                                            {selected.payment_method_history.map((h, i) => (
+                                                <div key={i} className="text-[12.5px] bg-gray-50 border border-gray-100 rounded px-2 py-1.5">
+                                                    {({ pay_at_store: 'Trả tại quán', transfer: 'Chuyển khoản', cash: 'Tiền mặt', cod: 'COD' })[h.from] || h.from}
+                                                    {' → '}
+                                                    <b>{({ pay_at_store: 'Trả tại quán', transfer: 'Chuyển khoản', cash: 'Tiền mặt', cod: 'COD' })[h.to] || h.to}</b>
+                                                    {' · '}{h.by_name || '—'}{' · '}{fmtDateTime(h.at)}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                                 {selected.cancel_reason && (
                                     <div className="flex justify-between"><span className="text-gray-600">Lý do hủy</span><span className="text-red-600">{selected.cancel_reason}</span></div>
                                 )}
@@ -666,7 +682,7 @@ const Orders = () => {
                                                 else alert(res.data?.message || 'Lỗi');
                                             } catch (e) { alert(e.response?.data?.message || 'Lỗi'); }
                                         }}
-                                        className="w-full py-2.5 mt-4 bg-green-600 text-white rounded text-[13px] font-bold hover:bg-green-700"
+                                        className="w-full py-2.5 mt-4 bg-green-700 text-white rounded text-[13px] font-bold hover:bg-green-800"
                                         style={confirmPayArmed ? { background: '#dc2626' } : undefined}
                                     >
                                         {confirmPayArmed ? `⚠️ Bấm lại để XÁC NHẬN đã nhận tiền đơn ${selected.code}` : '✅ Xác nhận đã nhận tiền (vào KDS)'}
@@ -726,7 +742,7 @@ const Orders = () => {
                                             note: it.option?.name || it.note,
                                         })),
                                     })}
-                                    className="flex-1 py-2 bg-amber-600 text-white rounded text-[13px] font-medium hover:bg-slate-800">In tem</button>
+                                    className="flex-1 py-2 bg-amber-600 text-[#241a00] rounded text-[13px] font-medium hover:bg-amber-500">In tem</button>
                             </div>
                         </div>
                         <div className="flex gap-3 px-5 py-4 border-t border-gray-100">
@@ -762,7 +778,7 @@ const Orders = () => {
                             <h3 className="font-semibold text-gray-800">
                                 Tách món từ đơn <span className="text-[#24305E]">{splitOrder.code}</span>
                             </h3>
-                            <button onClick={() => setSplitOrder(null)} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button>
+                            <button onClick={() => setSplitOrder(null)} className="text-gray-400 hover:text-gray-700 text-xl leading-none inline-flex items-center justify-center min-w-[36px] min-h-[36px]">×</button>
                         </div>
                         <div className="px-5 py-4 space-y-2 text-[13px] max-h-[50vh] overflow-y-auto">
                             <p className="text-gray-500 text-xs mb-2">Nhập số lượng cần tách sang đơn mới (0 = không tách). Kho không thay đổi.</p>

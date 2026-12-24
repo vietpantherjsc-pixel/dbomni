@@ -15,7 +15,7 @@ import GroupRoom, { CreateGroup } from './pages/GroupOrder'; // Gói 9: đơn nh
 import Coupons from './pages/Coupons'; // SPEC-02: ví ưu đãi
 import Invite from './pages/Invite'; // SPEC-02: mời bạn
 import './index.css';
-import { loadTheme, captureRef } from './api';
+import { loadTheme, captureRef, autoLoginWithZalo } from './api';
 
 // Minigame (2026-11-01): trang game + thể lệ tải LƯỜI — code game không vào
 // bundle của các trang khác (kiểm chứng ở build: chỉ nằm trong chunk /game)
@@ -69,7 +69,10 @@ function RoutedRoutes() {
 export default function App() {
   // Gói Đón Bình Minh (2026-10-28): bắt mã mời ngay khi app khởi động (cả 2
   // nguồn: URL + tham số khởi động zmp-sdk) — không phụ thuộc trang đích.
-  useEffect(() => { loadTheme(); captureRef(); }, []);
+  // Vá khẩn 22/12/2026 (chính sách Zalo 6.4/6.5): mở app là tự đăng nhập
+  // bằng access token (khách cũ vào thẳng, không nút đăng nhập Zalo,
+  // không xin quyền/SĐT lúc vào); khách mới vẫn xem thực đơn vãng lai.
+  useEffect(() => { loadTheme(); captureRef(); autoLoginWithZalo(); }, []);
   return (
     <ShopProvider>
       <BrowserRouter basename={ZALO_BASENAME}>

@@ -79,7 +79,11 @@ class PromotionService
             })
             ->get();
 
-        $result = [];
+        // Spec CP-10 trần động (2026-11-25, mục 4.3): kiểm điều kiện MỘT
+        // lượt cho mọi chương trình trước, để biết mức trợ ship hợp lệ cao
+        // nhất trong cùng danh sách (giả định panel) — trần hiệu lực của
+        // chương trình có khóa stack_ship_total_cap tính theo mức này.
+        $checked = [];
         foreach ($promotions as $promo) {
             // Hotfix 2026-11-01: mẫu chiến dịch coupon (auto_config có trigger) KHÔNG
             // phải KM chung — chúng chỉ là khuôn phát coupon vào ví. Loại khỏi tập
@@ -98,6 +102,23 @@ class PromotionService
                 'shipping_fee' => $shippingFee,
                 'at' => $now,
             ]);
+            $checked[] = [$promo, $chk];
+        }
+        $assumedShipDiscount = 0.0;
+        if ($shippingFee > 0) {
+            foreach ($checked as [$shipPromo, $shipChk]) {
+                if (!$shipChk['ok'] || $shipPromo->type !== 'shipping') {
+                    continue;
+                }
+                $d = (float) $shipPromo->value <= 0
+                    ? $shippingFee
+                    : min((float) $shipPromo->value, $shippingFee);
+                $assumedShipDiscount = max($assumedShipDiscount, $d);
+            }
+        }
+
+        $result = [];
+        foreach ($checked as [$promo, $chk]) {
             if (!$chk['ok']) {
                 continue;
             }
@@ -131,8 +152,17 @@ class PromotionService
                 ? $this->menuProductIds($promo->scope_ids ?? [])
                 : [];
 
-            $calc = $this->calculateDiscount($promo, $subtotal, $items, $menuProductIds);
-            if ($calc['discount'] <= 0 && $promo->type !== 'gift') {
+            $calc = $this->calculateDiscount($promo, $subtotal, $items, $menuProductIds, $assumedShipDiscount);
+            // Engine BOGO (Đại Vương chốt 22/12/2026): KM tặng món/mua 1
+            // tặng 1 resolve món tặng thật theo giỏ (chính món đang mua
+            // hoặc món cố định) bằng discountFor — panel hiện đúng món.
+            $giftCalc = self::isGiftLike($promo)
+                ? $this->discountFor($promo, $subtotal, $items, $shippingFee, $assumedShipDiscount)
+                : null;
+            if ($giftCalc && $giftCalc['unsupported']) {
+                continue;
+            }
+            if ($calc['discount'] <= 0 && !$giftCalc) {
                 continue;
             }
 
@@ -142,9 +172,11 @@ class PromotionService
                 'type' => $promo->type,
                 'is_shipping' => false,
                 'discount' => round($calc['discount'], 0),
-                'gift_product_id' => $promo->gift_product_id,
-                'gift_quantity' => $promo->gift_quantity,
-                'gift_product_name' => $calc['gift_product_name'],
+                'gift_product_id' => $giftCalc['gift_product_id'] ?? $promo->gift_product_id,
+                'gift_quantity' => $giftCalc['gift_quantity'] ?? $promo->gift_quantity,
+                'gift_product_name' => $giftCalc['gift_product_name'] ?? $calc['gift_product_name'],
+                'gift_mode' => $giftCalc['gift_mode'] ?? null,
+                'gift_option_ids' => $giftCalc['gift_option_ids'] ?? [],
             ];
         }
 
@@ -155,9 +187,31 @@ class PromotionService
     }
 
     /**
-     * Tính số tiền giảm của 1 KM trên đơn hàng.
+     * Spec CP-10 (2026-11-25, mục 4.3): TRẦN GIẢM HIỆU LỰC của 1 chương
+     * trình cho 1 đơn cụ thể — hàm chung DUY NHẤT mọi điểm áp trần phải
+     * đi qua. Chương trình mang khóa auto_config.stack_ship_total_cap:
+     * trần = min(max_discount_amount, stack_ship_total_cap − trợ ship
+     * thực tế của đơn), không âm. Không có khóa → trần tĩnh như cũ.
+     * Trả null = không có trần nào.
      */
-    public function calculateDiscount(Promotion $promo, float $subtotal, array $items, array $menuProductIds = []): array
+    public function effectiveMaxDiscount(Promotion $promo, float $shippingDiscount = 0): ?float
+    {
+        // Giữ đúng ngữ nghĩa cũ của điểm áp trần tĩnh: max_discount_amount
+        // rỗng/0 = không trần (trước đây điều kiện truthy mới áp).
+        $staticCap = $promo->max_discount_amount ? (float) $promo->max_discount_amount : null;
+        $stackCap = $promo->auto_config['stack_ship_total_cap'] ?? null;
+        if ($stackCap === null) {
+            return $staticCap;
+        }
+        $dynamicCap = max(0.0, (float) $stackCap - max(0.0, $shippingDiscount));
+        return $staticCap === null ? $dynamicCap : min($staticCap, $dynamicCap);
+    }
+
+    /**
+     * Tính số tiền giảm của 1 KM trên đơn hàng.
+     * $shippingDiscount: trợ ship thực tế của đơn (cho trần động CP-10).
+     */
+    public function calculateDiscount(Promotion $promo, float $subtotal, array $items, array $menuProductIds = [], float $shippingDiscount = 0): array
     {
         $eligibleTotal = $subtotal;
         if ($promo->scope !== 'order') {
@@ -175,8 +229,9 @@ class PromotionService
         switch ($promo->type) {
             case 'percent':
                 $discount = $eligibleTotal * (float) $promo->value / 100;
-                if ($promo->max_discount_amount) {
-                    $discount = min($discount, (float) $promo->max_discount_amount);
+                $cap = $this->effectiveMaxDiscount($promo, $shippingDiscount);
+                if ($cap !== null) {
+                    $discount = min($discount, $cap);
                 }
                 break;
             case 'fixed':
@@ -192,7 +247,10 @@ class PromotionService
                 }
                 break;
             case 'gift':
-                $giftName = $promo->giftProduct?->name;
+            case 'bogo':
+                $giftName = self::giftMode($promo) === 'same_item'
+                    ? 'chính món đang mua'
+                    : $promo->giftProduct?->name;
                 $discount = 0;
                 break;
         }
@@ -283,10 +341,20 @@ class PromotionService
                 return 'Mã này chưa đủ điều kiện giới thiệu để sử dụng.';
             case 'TRIGGER_NEXT_ORDER':
                 return 'Mã này chỉ dùng từ đơn tiếp theo của bạn.';
+            case 'FIRST_ORDER_ONLY':
+                return 'Ưu đãi này chỉ áp dụng cho đơn đầu tiên của bạn.';
+            case 'ACQ_SOURCE_REQUIRED':
+                return 'Ưu đãi này dành cho khách đến từ chương trình riêng của quán.';
             case 'NOT_VERIFIED':
                 return 'Nhập mã thành viên để dùng điểm và coupon trong ví.';
             case 'NOT_OWNER':
                 return 'Coupon không thuộc về bạn.';
+            case 'PHONE_NOT_LINKED':
+                return 'Liên kết số điện thoại trong mục Tài khoản để dùng ưu đãi này.';
+            case 'GIFT_OVER_CAP':
+                return 'Món trong giỏ vượt trị giá tối đa của món tặng. Chọn món khác rồi thử lại nhé.';
+            case 'BOGO_NO_ITEM':
+                return 'Giỏ cần có món thuộc chương trình để được tặng thêm món.';
             case 'COUPON_UNUSABLE':
                 return 'Coupon đã hết hạn hoặc đã dùng.';
             default:
@@ -361,6 +429,35 @@ class PromotionService
                 return $fail('USAGE_LIMIT_PER_CUSTOMER');
             }
         }
+        // Spec CP-11 (2026-11-25, mục 2.4): điều kiện riêng khai trong
+        // auto_config — chương trình KHÔNG mang 2 khóa này không đổi
+        // hành vi. Áp cho mọi đường qua hàm chung này (panel + chốt đơn).
+        $promoCfg = $promo->auto_config ?? [];
+        if (!empty($promoCfg['first_order_only'])) {
+            if (!$customer) {
+                return $fail('FIRST_ORDER_ONLY');
+            }
+            $priorOrders = \App\Models\Order::where('customer_id', $customer->id)
+                ->where('online_channel', 'zalo')
+                ->where('status', '!=', 'cancelled')
+                ->count();
+            if ($priorOrders > 0) {
+                return $fail('FIRST_ORDER_ONLY');
+            }
+        }
+        // Chống lạm dụng BOGO/đơn đầu (chốt 22/12/2026): chương trình
+        // khai require_phone_linked thì khách chưa liên kết SĐT không
+        // dùng được — khóa quyền lợi theo SĐT đã liên kết.
+        if (!empty($promoCfg['require_phone_linked'])) {
+            if (!$customer || empty($customer->phone)) {
+                return $fail('PHONE_NOT_LINKED');
+            }
+        }
+        if (!empty($promoCfg['acq_source_required'])) {
+            if (!$customer || (string) ($customer->acq_source ?? '') !== (string) $promoCfg['acq_source_required']) {
+                return $fail('ACQ_SOURCE_REQUIRED');
+            }
+        }
         // Đối tượng: hạng thành viên
         if ($promo->target === 'tier') {
             if (!$customer || empty($promo->tier_ids) || !in_array($customer->membership_tier_id, $promo->tier_ids)) {
@@ -398,7 +495,7 @@ class PromotionService
      *                'gift_product_id' => ?int, 'gift_quantity' => int, 'gift_product_name' => ?string,
      *                'unsupported' => bool]
      */
-    public function discountFor(Promotion $promo, float $subtotal, array $items, float $shippingFee = 0): array
+    public function discountFor(Promotion $promo, float $subtotal, array $items, float $shippingFee = 0, float $shippingDiscount = 0): array
     {
         $out = [
             'discount' => 0,
@@ -406,7 +503,11 @@ class PromotionService
             'gift_product_id' => null,
             'gift_quantity' => (int) ($promo->gift_quantity ?? 1),
             'gift_product_name' => null,
+            'gift_mode' => null,
+            'gift_option_ids' => [],
+            'gift_options' => null,
             'unsupported' => false,
+            'unsupported_reason' => null,
         ];
         if ($promo->type === 'shipping') {
             $out['is_shipping'] = true;
@@ -417,20 +518,145 @@ class PromotionService
             }
             return $out;
         }
-        if ($promo->type === 'gift' || $promo->type === 'bogo') {
-            // BOGO tính như tặng món theo cấu hình; chưa cấu hình món tặng → không hỗ trợ
-            if ($promo->gift_product_id) {
-                $out['gift_product_id'] = (int) $promo->gift_product_id;
-                $out['gift_product_name'] = $promo->giftProduct?->name;
-            } else {
-                $out['unsupported'] = true;
+        if (self::isGiftLike($promo)) {
+            // Engine BOGO 2 cách setup (Đại Vương chốt 22/12/2026):
+            //  (a) same_item — tặng chính món đang chọn mua trong giỏ
+            //      (món thuộc phạm vi, giá thấp nhất để tránh lợi quá
+            //      nhiều khi giỏ nhiều món), kèm đúng size/tùy chọn của
+            //      dòng mua để trừ kho + bao bì như ly thật.
+            //  (b) fixed — món tặng cố định Admin gắn sẵn, gắn size/tùy
+            //      chọn mặc định (nhóm bắt buộc, lựa chọn đầu) để trừ
+            //      ly/nắp lớp 1 + định mức size.
+            // Trần max_gift_value được cưỡng chế ở cả 2 cách.
+            $cfg = $promo->auto_config ?? [];
+            $mode = self::giftMode($promo);
+            $out['gift_mode'] = $mode;
+            $cap = isset($cfg['max_gift_value']) && (float) $cfg['max_gift_value'] > 0
+                ? (float) $cfg['max_gift_value'] : null;
+            if ($mode === 'same_item') {
+                $menuProductIds = $promo->scope === 'menu' ? $this->menuProductIds($promo->scope_ids ?? []) : [];
+                $eligible = [];
+                $eligibleQty = 0;
+                foreach ($items as $it) {
+                    if ((int) ($it['quantity'] ?? 0) < 1) continue;
+                    if (!$this->itemInScope($promo, $it, $menuProductIds)) continue;
+                    $eligible[] = $it;
+                    $eligibleQty += (int) $it['quantity'];
+                }
+                $buyQty = max(1, (int) ($cfg['buy_quantity'] ?? 1));
+                if (!$eligible || $eligibleQty < $buyQty) {
+                    $out['unsupported'] = true;
+                    $out['unsupported_reason'] = 'BOGO_NO_ITEM';
+                    return $out;
+                }
+                usort($eligible, fn($a, $b) => ((float) ($a['unit_price'] ?? 0)) <=> ((float) ($b['unit_price'] ?? 0)));
+                $chosen = $eligible[0];
+                if ($cap !== null && (float) ($chosen['unit_price'] ?? 0) > $cap) {
+                    $out['unsupported'] = true;
+                    $out['unsupported_reason'] = 'GIFT_OVER_CAP';
+                    return $out;
+                }
+                $giftProduct = \App\Models\Product::find((int) $chosen['product_id']);
+                if (!$giftProduct) {
+                    $out['unsupported'] = true;
+                    $out['unsupported_reason'] = 'BOGO_NO_ITEM';
+                    return $out;
+                }
+                $out['gift_product_id'] = (int) $giftProduct->id;
+                $out['gift_product_name'] = $giftProduct->name;
+                $optionIds = array_values(array_filter(array_map('intval', (array) ($chosen['option_ids'] ?? []))));
+                if (!empty($chosen['product_option_id'])) {
+                    $optionIds[] = (int) $chosen['product_option_id'];
+                }
+                $out['gift_option_ids'] = array_values(array_unique($optionIds));
+                // options lưu id=>tên trên dòng đơn (đường trừ kho đọc
+                // array_keys) — bổ sung tên cho cả size kiểu cũ
+                // product_option_id không nằm trong options của dòng mua.
+                $optMap = (array) ($chosen['options'] ?? []);
+                $missing = array_diff($out['gift_option_ids'], array_map('intval', array_keys($optMap)));
+                if ($missing) {
+                    foreach (\App\Models\ProductOption::whereIn('id', $missing)->get() as $opt) {
+                        $optMap[(int) $opt->id] = $opt->name;
+                    }
+                }
+                $out['gift_options'] = $optMap ?: null;
+                return $out;
             }
+            // fixed
+            if (!$promo->gift_product_id) {
+                $out['unsupported'] = true;
+                $out['unsupported_reason'] = 'UNSUPPORTED_TYPE';
+                return $out;
+            }
+            $giftProduct = $promo->giftProduct;
+            if ($cap !== null && $giftProduct) {
+                $giftPrice = (float) ($giftProduct->online_price ?? $giftProduct->base_price ?? 0);
+                if ($giftPrice > $cap) {
+                    $out['unsupported'] = true;
+                    $out['unsupported_reason'] = 'GIFT_OVER_CAP';
+                    return $out;
+                }
+            }
+            $out['gift_product_id'] = (int) $promo->gift_product_id;
+            $out['gift_product_name'] = $giftProduct?->name;
+            $defaults = self::defaultGiftOptions((int) $promo->gift_product_id);
+            $out['gift_option_ids'] = $defaults['ids'];
+            $out['gift_options'] = $defaults['options'] ?: null;
             return $out;
         }
         $menuProductIds = $promo->scope === 'menu' ? $this->menuProductIds($promo->scope_ids ?? []) : [];
-        $calc = $this->calculateDiscount($promo, $subtotal, $items, $menuProductIds);
+        $calc = $this->calculateDiscount($promo, $subtotal, $items, $menuProductIds, $shippingDiscount);
         $out['discount'] = (float) $calc['discount'];
         return $out;
+    }
+
+    /** Chương trình tặng món: type gift/bogo hoặc coupon_type bogo. */
+    public static function isGiftLike(Promotion $promo): bool
+    {
+        return in_array($promo->type, ['gift', 'bogo'], true)
+            || ($promo->coupon_type ?? null) === 'bogo';
+    }
+
+    /**
+     * Cách setup món tặng (chốt 22/12/2026): auto_config.gift_mode
+     * 'same_item' (tặng chính món đang mua) | 'fixed' (món cố định).
+     * Chưa khai: có món tặng cố định → fixed; còn lại same_item.
+     */
+    public static function giftMode(Promotion $promo): string
+    {
+        $mode = $promo->auto_config['gift_mode'] ?? null;
+        if (in_array($mode, ['same_item', 'fixed'], true)) {
+            return $mode;
+        }
+        return $promo->gift_product_id ? 'fixed' : 'same_item';
+    }
+
+    /**
+     * Tùy chọn mặc định của món tặng cố định: mỗi nhóm tùy chọn BẮT
+     * BUỘC của món lấy lựa chọn đầu theo thứ tự hiển thị (size nhỏ
+     * nhất + độ ngọt/đá mặc định) — dòng quà trừ ly/nắp lớp 1 và
+     * định mức size như ly bán thật, giá vốn đúng.
+     *
+     * @return array{ids: int[], options: array<int,string>|null}
+     */
+    public static function defaultGiftOptions(int $productId): array
+    {
+        $product = \App\Models\Product::with(['optionGroups' => function ($q) {
+            $q->where('is_required', true)->where('is_active', true);
+        }, 'optionGroups.options'])->find($productId);
+        if (!$product) {
+            return ['ids' => [], 'options' => null];
+        }
+        $ids = [];
+        $options = [];
+        foreach ($product->optionGroups as $group) {
+            $first = $group->options->first();
+            if ($first) {
+                $ids[] = (int) $first->id;
+                $options[(int) $first->id] = $first->name;
+            }
+        }
+        return ['ids' => $ids, 'options' => $options ?: null];
     }
 
     /**
@@ -452,7 +678,13 @@ class PromotionService
             'message' => self::reasonText($reason, $promo),
         ];
         switch ($trigger) {
+            case 'referral_reward':
+                // Coupon người mời nhận khi bạn hoàn thành đơn đầu — đã
+                // đủ điều kiện lúc phát, không kiểm lại.
+                return $ok;
             case 'first_order':
+            case 'referral_first_order':
+            case 'first_order_platform':
                 $hasCompleted = \App\Models\Order::where('customer_id', $customer->id)
                     ->where('status', 'completed')->exists();
                 return $hasCompleted ? $fail('TRIGGER_FIRST_ORDER') : $ok;

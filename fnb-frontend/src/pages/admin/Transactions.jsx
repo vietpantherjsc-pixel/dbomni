@@ -309,7 +309,7 @@ const Transactions = () => {
                                 onClick={() => setTab(t.key)}
                                 className={`px-3 py-3 text-[13px] whitespace-nowrap border-b-2 -mb-px shrink-0 transition-colors ${
                                     tab === t.key
-                                        ? 'border-[#24305E] text-[#24305E] font-medium'
+                                        ? 'border-[#F5A623] bg-[#24305E] text-white font-bold rounded-t-[2px]'
                                         : 'border-transparent text-gray-500 hover:text-gray-800'
                                 }`}
                             >
@@ -396,18 +396,18 @@ const Transactions = () => {
                                                 cách rõ — trước đây chỉ cách nhau 4px nên nhìn dính liền
                                                 ("Đã thanh toánĐã duyệt"). */}
                                             <span className="inline-flex items-center gap-1.5">
-                                            <span className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium border ${
+                                            <span className={`px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium border ${
                                                 r.status === 'paid'
                                                     ? 'bg-green-50 text-green-700 border-green-200'
                                                     : 'bg-amber-50 text-amber-700 border-amber-200'
                                             }`}>{STATUS_LABEL[r.status]}</span>
                                             {/* Gói "Chờ duyệt trên Hub" (2026-10-21): badge trạng thái duyệt — đủ 3 badge theo spec §4.3 */}
                                             {r.is_rejected ? (
-                                                <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium border bg-red-50 text-red-700 border-red-200">Đã từ chối</span>
+                                                <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium border bg-red-50 text-red-700 border-red-200">Đã từ chối</span>
                                             ) : r.is_approved ? (
-                                                <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium border bg-green-50 text-green-700 border-green-200">Đã duyệt</span>
+                                                <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium border bg-green-50 text-green-700 border-green-200">Đã duyệt</span>
                                             ) : (
-                                                <span className="px-2.5 py-1 rounded-full text-[11.5px] font-medium border bg-amber-50 text-amber-700 border-amber-200">Chờ duyệt</span>
+                                                <span className="px-2.5 py-1 rounded-[2px] text-[11.5px] font-medium border bg-amber-50 text-amber-700 border-amber-200">Chờ duyệt</span>
                                             )}
                                             </span>
                                         </td>
@@ -415,6 +415,13 @@ const Transactions = () => {
                                             {r.related_type === 'inbound' && (
                                                 <span className="inline-block mb-1 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
                                                     Tự động từ nhập kho
+                                                </span>
+                                            )}
+                                            {/* Đợt 2 (2026-12-12): nhãn nguồn phiếu chi tại ca tự sinh —
+                                                tiền đã trừ két, tránh ghi phiếu tay trùng khoản. */}
+                                            {r.related_type === 'shift_expense' && (
+                                                <span className="inline-block mb-1 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                                    Chi tại ca{(r.note || '').match(/Chi tại ca #(\d+)/) ? ' #' + (r.note || '').match(/Chi tại ca #(\d+)/)[1] : ''}
                                                 </span>
                                             )}
                                             {r.is_rejected && r.reject_reason && (
@@ -432,17 +439,17 @@ const Transactions = () => {
                                             {!r.is_rejected && !r.is_approved && (
                                                 <>
                                                     <button onClick={() => handleApprove(r)} disabled={actionBusy || isOwnTx(r)}
-                                                        className="text-green-700 hover:underline mr-3 disabled:opacity-50">Duyệt</button>
+                                                        className="m-act text-green-700 hover:underline mr-1 disabled:opacity-50">Duyệt</button>
                                                     <button onClick={() => openReject(r)} disabled={isOwnTx(r)}
-                                                        className="text-red-600 hover:underline mr-3 disabled:opacity-50">Từ chối</button>
+                                                        className="m-act text-red-600 hover:underline mr-1 disabled:opacity-50">Từ chối</button>
                                                     {isOwnTx(r) && <div className="text-[11px] text-amber-700 font-medium">Bạn là người tạo — cần người khác duyệt</div>}
                                                 </>
                                             )}
                                             {!r.is_rejected && (
-                                                <button onClick={() => openEdit(r)} className="text-[#24305E] hover:underline mr-3">Sửa</button>
+                                                <button onClick={() => openEdit(r)} className="m-act text-[#24305E] hover:underline mr-1">Sửa</button>
                                             )}
                                             {!r.related_type && (
-                                                <button onClick={() => handleDelete(r)} className="text-red-600 hover:underline">Xóa</button>
+                                                <button onClick={() => handleDelete(r)} className="m-act text-red-600 hover:underline">Xóa</button>
                                             )}
                                         </td>
                                     </tr>
@@ -591,7 +598,7 @@ const Transactions = () => {
                                                     className="w-12 h-12 object-cover rounded-lg border"
                                                     onError={(e) => { e.target.style.display = 'none'; }} />
                                                 <button type="button" onClick={() => setForm({ ...form, attachment: '' })}
-                                                    className="text-red-600 text-[12px]">Xóa</button>
+                                                    className="m-act text-red-600">Xóa</button>
                                             </div>
                                         )}
                                     </div>

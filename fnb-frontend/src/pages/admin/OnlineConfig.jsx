@@ -240,7 +240,7 @@ export default function OnlineConfig() {
                   onChange={(e) => { uploadCover(e.target.files[0], b.id); e.target.value = ''; }} />
               </label>
               {b.cover_url && (
-                <button onClick={() => clearBranchCover(b)} className="text-xs text-red-600 hover:underline">Xóa (dùng cover chung)</button>
+                <button onClick={() => clearBranchCover(b)} className="m-act text-red-600 hover:underline">Xóa (dùng cover chung)</button>
               )}
             </div>
           </div>

@@ -229,7 +229,7 @@ class InventoryController extends Controller
                     ->lockForUpdate()
                     ->get();
                 $available = $batches->sum('current_quantity');
-                if ($available < $need) {
+                if ($available < $need && !\App\Services\InventoryService::allowNegativeStock()) {
                     return [
                         'success' => false,
                         'message' => "Tồn kho không đủ (còn {$available} {$material->unit}).",
@@ -258,6 +258,39 @@ class InventoryController extends Controller
                         $b->status = 'exhausted';
                         $b->save();
                     }
+                }
+                if ($need > 0.0001) {
+                    // Bán âm kho (công tắc bật): phần thiếu ghi lô âm kho
+                    $negBatch = Batch::where('material_id', $material->id)
+                        ->where('branch_id', $v['branch_id'])
+                        ->where('status', 'active')
+                        ->where('current_quantity', '<', 0)
+                        ->orderBy('id', 'desc')
+                        ->lockForUpdate()
+                        ->first();
+                    if (!$negBatch) {
+                        $negBatch = Batch::create([
+                            'material_id' => $material->id,
+                            'branch_id' => $v['branch_id'],
+                            'batch_code' => 'AMKHO' . date('Ymd') . $material->id,
+                            'initial_quantity' => 0,
+                            'current_quantity' => 0,
+                            'unit_cost' => $avgCost,
+                            'status' => 'active',
+                        ]);
+                    }
+                    $negBatch->current_quantity = (float) $negBatch->current_quantity - $need;
+                    $negBatch->save();
+                    \App\Models\StockMovement::create([
+                        'branch_id' => $v['branch_id'],
+                        'material_id' => $material->id,
+                        'batch_id' => $negBatch->id,
+                        'quantity' => (float) $need,
+                        'unit_cost' => (float) $negBatch->unit_cost,
+                        'reference_type' => 'adjustment',
+                        'reference_id' => null,
+                        'note' => 'Điều chỉnh nhanh: xuất âm kho ' . $need . ' ' . $material->unit . ' | Lý do: ' . $reason,
+                    ]);
                 }
             }
             return ['success' => true, 'message' => 'Đã cập nhật tồn kho.', 'status' => 200];

@@ -20,8 +20,18 @@ class DeliveryWebhookController extends Controller
         try {
             $adapter->handleWebhook($request);
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
-            // abort(401)/abort(400) từ adapter — giữ nguyên status
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->getStatusCode());
+            // abort(401)/abort(400) từ adapter — giữ nguyên status, nhưng
+            // không trả message gốc ra ngoài (rà soát 2026-12-10 Đợt 1:
+            // message gốc có thể lộ trạng thái cấu hình cho người gọi
+            // chưa xác thực); chi tiết chỉ ghi log phía server.
+            \Illuminate\Support\Facades\Log::warning('[Delivery] webhook rejected', [
+                'provider' => $provider, 'status' => $e->getStatusCode(), 'msg' => $e->getMessage(),
+            ]);
+            $status = $e->getStatusCode();
+            [$code, $message] = $status === 401
+                ? ['webhook_unauthorized', 'Chữ ký webhook không hợp lệ.']
+                : ['webhook_invalid', 'Dữ liệu webhook không hợp lệ.'];
+            return response()->json(['success' => false, 'code' => $code, 'error' => $code, 'message' => $message], $status);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('[Delivery] webhook error', [
                 'provider' => $provider, 'msg' => $e->getMessage(),

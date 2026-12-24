@@ -6,6 +6,11 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 $app = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -31,6 +36,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         );
         // Gói 1: ép mọi request /api/* trả JSON (kể cả khi client quên header Accept).
         $middleware->api(append: [
+            \App\Http\Middleware\SetApiLocale::class, // 2026-12-02: validation API tiếng Việt (lang/vi)
             \App\Http\Middleware\ForceJsonResponse::class,
             \App\Http\Middleware\SecurityHeaders::class, // Audit 2026-10-23 BM-14
         ]);
@@ -50,7 +56,57 @@ $app = Application::configure(basePath: dirname(__DIR__))
         // Với API, luôn trả 401 JSON gọn gàng thay vì redirect.
         $exceptions->render(function (AuthenticationException $e, Request $request) {
             if ($request->is('api/*')) {
-                return response()->json(['message' => 'Unauthenticated.'], 401);
+                return response()->json(['success' => false, 'code' => 'unauthenticated', 'error' => 'unauthenticated', 'message' => 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'], 401);
+            }
+        });
+
+        // Lệnh Đại Vương 2026-12-02: frontend TUYỆT ĐỐI không hiện message thô
+        // của exception (tên class/model, SQL, stack). Mọi lỗi API chưa được
+        // controller tự trả đều qua lưới này: mã lỗi + câu tiếng Việt thân thiện.
+        $exceptions->render(function (ModelNotFoundException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['success' => false, 'code' => 'not_found', 'error' => 'not_found', 'message' => 'Không tìm thấy dữ liệu yêu cầu.'], 404);
+            }
+        });
+        $exceptions->render(function (AuthorizationException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['success' => false, 'code' => 'forbidden', 'error' => 'forbidden', 'message' => 'Bạn không có quyền thực hiện thao tác này.'], 403);
+            }
+        });
+        $exceptions->render(function (ValidationException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['success' => false, 'code' => 'validation_failed', 'error' => 'validation_failed', 'message' => 'Dữ liệu chưa hợp lệ, vui lòng kiểm tra lại.', 'errors' => $e->errors()], 422);
+            }
+        });
+        // Đợt 4 mục B: exception nghiệp vụ mang mã lỗi chưa được controller
+        // tự bắt (vd MinigameService) vẫn trả đúng mã + câu + status.
+        $exceptions->render(function (\App\Exceptions\ClientErrorException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['success' => false, 'code' => $e->errorCode, 'error' => $e->errorCode, 'message' => $e->getMessage()], $e->status);
+            }
+        });
+        $exceptions->render(function (HttpExceptionInterface $e, Request $request) {
+            if ($request->is('api/*')) {
+                $status = $e->getStatusCode();
+                $msg = trim((string) $e->getMessage());
+                // Message mặc định của framework (tiếng Anh/nội bộ) thì thay bằng
+                // câu thân thiện; message do code nghiệp vụ chủ đích đặt (abort
+                // kèm câu tiếng Việt) thì GIỮ NGUYÊN.
+                $isFrameworkDefault = $msg === '' || (bool) preg_match('/(No query results|SQLSTATE|\[App\\\\|This action is unauthorized|Not Found\.?$|Forbidden\.?$|Too Many Attempts|Method Not Allowed|Unauthorized\.?$|could not be found|is not supported|Supported methods)/i', $msg);
+                if ($status >= 500) {
+                    $msg = 'Đã có lỗi xảy ra, vui lòng thử lại sau.';
+                } elseif ($isFrameworkDefault) {
+                    $msg = [401 => 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.', 403 => 'Bạn không có quyền thực hiện thao tác này.', 404 => 'Không tìm thấy dữ liệu yêu cầu.', 405 => 'Thao tác không được hỗ trợ.', 429 => 'Thao tác quá nhanh, vui lòng thử lại sau.'][$status] ?? 'Yêu cầu chưa hợp lệ, vui lòng kiểm tra lại.';
+                }
+                $errCode = [401 => 'unauthenticated', 403 => 'forbidden', 404 => 'not_found', 405 => 'method_not_allowed', 422 => 'validation_failed', 429 => 'too_many_requests'][$status] ?? ($status >= 500 ? 'server_error' : 'request_error');
+                return response()->json(['success' => false, 'code' => $errCode, 'error' => $errCode, 'message' => $msg], $status);
+            }
+        });
+        // Lưới cuối: mọi Throwable còn lại -> 500 thân thiện, chi tiết chỉ vào log.
+        $exceptions->render(function (\Throwable $e, Request $request) {
+            if ($request->is('api/*')) {
+                Log::error('API unhandled exception: ' . $e->getMessage(), ['exception' => $e]);
+                return response()->json(['success' => false, 'code' => 'server_error', 'error' => 'server_error', 'message' => 'Đã có lỗi xảy ra, vui lòng thử lại sau.'], 500);
             }
         });
     })->create();

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import HubHeader from '../../components/HubHeader';
 import axios from 'axios';
 import { API } from '../../utils/api';
 
@@ -16,33 +17,33 @@ import { API } from '../../utils/api';
 const CSS = `
 .sh-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .sh-wrap button{font-family:inherit;}
-.ap-sec{background:#fff;border:1px solid #e3e8f2;border-radius:16px;padding:14px;margin:12px 12px 0;}
+.ap-sec{background:#fff;border:1px solid #e3e8f2;border-radius:2px;padding:14px;margin:12px 12px 0;}
 .ap-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;color:#24305E;margin-bottom:10px;}
-.ap-total{background:#F5A623;color:#3a2a00;font-size:12px;font-weight:800;border-radius:12px;padding:2px 10px;}
-.ap-row{display:flex;align-items:center;gap:11px;width:100%;background:#fff;border:1px solid #eef1f6;border-radius:13px;padding:12px;margin-bottom:8px;min-height:60px;text-align:left;cursor:pointer;}
+.ap-total{background:#F5A623;color:#3a2a00;font-size:12px;font-weight:800;border-radius:2px;padding:2px 10px;}
+.ap-row{display:flex;align-items:center;gap:11px;width:100%;background:#fff;border:1px solid #eef1f6;border-radius:2px;padding:12px;margin-bottom:8px;min-height:60px;text-align:left;cursor:pointer;}
 .ap-row:active{transform:scale(.99);}
-.ap-ic{width:40px;height:40px;border-radius:11px;background:#eef1f8;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;}
+.ap-ic{width:40px;height:40px;border-radius:2px;background:#eef1f8;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;}
 .ap-inf{flex:1;min-width:0;}
 .ap-inf b{font-size:13.5px;color:#24305E;display:block;}
 .ap-inf span{font-size:11.5px;color:#8a93a6;display:block;}
-.ap-n{background:#fdecec;color:#dc2626;font-weight:800;font-size:13px;border-radius:11px;min-width:30px;height:30px;display:flex;align-items:center;justify-content:center;padding:0 7px;}
+.ap-n{background:#fdecec;color:#dc2626;font-weight:800;font-size:13px;border-radius:2px;min-width:30px;height:30px;display:flex;align-items:center;justify-content:center;padding:0 7px;}
 .ap-chev{color:#8a93a6;font-weight:800;}
-.ap-done{display:flex;justify-content:space-between;align-items:center;background:#f7f9fd;border:1px dashed #e3e8f2;border-radius:12px;padding:10px 13px;font-size:12.5px;color:#24305E;font-weight:700;width:100%;cursor:pointer;margin-top:2px;}
-.ap-notice{background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;border-radius:12px;padding:12px;font-size:13px;font-weight:700;text-align:center;margin:0 12px 10px;}
-.ap-empty{background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;border-radius:12px;padding:12px;font-size:13px;font-weight:700;text-align:center;}
-.ap-card{background:#fff;border:1px solid #eef1f6;border-radius:13px;padding:12px 13px;margin:0 12px 9px;min-height:64px;width:calc(100% - 24px);text-align:left;cursor:pointer;}
+.ap-done{display:flex;justify-content:space-between;align-items:center;background:#f7f9fd;border:1px dashed #e3e8f2;border-radius:2px;padding:10px 13px;font-size:12.5px;color:#24305E;font-weight:700;width:100%;cursor:pointer;margin-top:2px;}
+.ap-notice{background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;border-radius:2px;padding:12px;font-size:13px;font-weight:700;text-align:center;margin:0 12px 10px;}
+.ap-empty{background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;border-radius:2px;padding:12px;font-size:13px;font-weight:700;text-align:center;}
+.ap-card{background:#fff;border:1px solid #eef1f6;border-radius:2px;padding:12px 13px;margin:0 12px 9px;min-height:64px;width:calc(100% - 24px);text-align:left;cursor:pointer;}
 .ap-card .r1{display:flex;justify-content:space-between;align-items:center;gap:8px;}
 .ap-code{font-weight:800;color:#24305E;font-size:13.5px;}
-.ap-wait{font-size:11px;background:#fff3d9;color:#8a5a00;border-radius:7px;padding:2px 7px;font-weight:800;white-space:nowrap;}
+.ap-wait{font-size:11px;background:#fff3d9;color:#8a5a00;border-radius:2px;padding:2px 7px;font-weight:800;white-space:nowrap;}
 .ap-meta{font-size:12px;color:#1f2937;margin-top:4px;}
 .ap-meta span{color:#8a93a6;}
 .ap-creator{font-size:11.5px;color:#8a93a6;margin-top:2px;}
-.ap-own{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#fdf0dc;color:#9a6a12;font-size:10.5px;font-weight:700;vertical-align:1px;}
+.ap-own{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:2px;background:#fdf0dc;color:#9a6a12;font-size:10.5px;font-weight:700;vertical-align:1px;}
 .ap-head{display:flex;align-items:center;gap:10px;padding:12px;}
-.ap-back{border:1px solid #e3e8f2;background:#fff;border-radius:10px;padding:9px 14px;font-size:13px;font-weight:700;color:#24305E;min-height:44px;}
+.ap-back{border:1px solid #e3e8f2;background:#fff;border-radius:2px;padding:9px 14px;font-size:13px;font-weight:700;color:#24305E;min-height:44px;}
 .ap-hd-t{font-size:15px;font-weight:800;color:#24305E;flex:1;}
 .ap-branch{font-size:11.5px;color:#8a93a6;}
-.ap-kv{background:#fff;border:1px solid #eef1f6;border-radius:13px;padding:4px 13px;margin:0 12px 10px;}
+.ap-kv{background:#fff;border:1px solid #eef1f6;border-radius:2px;padding:4px 13px;margin:0 12px 10px;}
 .ap-kv > .r{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f4fa;font-size:12.5px;}
 .ap-kv > .r:last-child{border:0;}
 .ap-k{color:#8a93a6;}
@@ -53,24 +54,24 @@ const CSS = `
 .ap-tbl td.r,.ap-tbl th.r{text-align:right;}
 .ap-tbl tr.tot td{font-weight:800;color:#24305E;}
 .ap-sticky{display:flex;gap:9px;margin:12px;padding:0 0 8px;position:sticky;bottom:0;background:linear-gradient(transparent,#f1f4fa 30%);}
-.ap-btn{flex:1;border-radius:13px;padding:15px 8px;font-size:14.5px;font-weight:800;border:0;min-height:52px;cursor:pointer;}
+.ap-btn{flex:1;border-radius:2px;padding:15px 8px;font-size:14.5px;font-weight:800;border:0;min-height:52px;cursor:pointer;}
 .ap-btn.go{background:#F5A623;color:#3a2a00;}
 .ap-btn.rej{background:#fff;color:#dc2626;border:1.5px solid #f3c2c2;}
 .ap-btn:disabled{opacity:.45;}
 .ap-modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;z-index:60;}
-.ap-box{background:#fff;border-radius:16px 16px 0 0;padding:18px 16px 22px;width:100%;max-width:480px;max-height:88vh;overflow-y:auto;}
+.ap-box{background:#fff;border-radius:4px 4px 0 0;padding:18px 16px 22px;width:100%;max-width:480px;max-height:88vh;overflow-y:auto;}
 .ap-box h4{margin:0 0 6px;color:#24305E;font-size:15px;}
 .ap-box p{margin:0 0 10px;font-size:13px;color:#1f2937;}
-.ap-pinbranch{background:#fff7e6;border:1.5px solid #F5A623;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:800;color:#7c4a03;margin-bottom:10px;}
+.ap-pinbranch{background:#fff7e6;border:1.5px solid #F5A623;border-radius:2px;padding:10px 12px;font-size:13px;font-weight:800;color:#7c4a03;margin-bottom:10px;}
 /* TESTER fix 🟡c: dòng chi nhánh nổi bật đầu màn chi tiết */
-.ap-branchline{background:#fff7e6;border:1.5px solid #F5A623;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:800;color:#7c4a03;margin:0 12px 10px;}
-.ap-pin{width:100%;border:1.5px solid #e3e8f2;border-radius:12px;padding:12px;font-size:22px;font-weight:800;letter-spacing:10px;text-align:center;color:#24305E;margin:6px 0;}
-.ap-note{width:100%;border:1px solid #e3e8f2;border-radius:10px;padding:10px;font-size:13px;margin-top:6px;min-height:64px;}
-.ap-amt{width:100%;border:1.5px solid #e3e8f2;border-radius:12px;padding:12px;font-size:17px;font-weight:800;text-align:right;color:#24305E;margin:6px 0;min-height:48px;}
-.ap-sel{width:100%;border:1.5px solid #e3e8f2;border-radius:12px;padding:12px;font-size:14px;font-weight:700;color:#24305E;margin:6px 0;min-height:48px;background:#fff;}
-.ap-err{background:#fdecec;color:#b91c1c;border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:700;margin:8px 0;}
-.ap-warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-size:12.5px;margin:0 12px 10px;}
-.ap-more{display:block;width:calc(100% - 24px);margin:2px 12px 16px;border:1px solid #e3e8f2;background:#fff;border-radius:12px;padding:12px;font-size:13px;font-weight:700;color:#24305E;}
+.ap-branchline{background:#fff7e6;border:1.5px solid #F5A623;border-radius:2px;padding:10px 12px;font-size:13px;font-weight:800;color:#7c4a03;margin:0 12px 10px;}
+.ap-pin{width:100%;border:1.5px solid #e3e8f2;border-radius:2px;padding:12px;font-size:22px;font-weight:800;letter-spacing:10px;text-align:center;color:#24305E;margin:6px 0;}
+.ap-note{width:100%;border:1px solid #e3e8f2;border-radius:2px;padding:10px;font-size:13px;margin-top:6px;min-height:64px;}
+.ap-amt{width:100%;border:1.5px solid #e3e8f2;border-radius:2px;padding:12px;font-size:17px;font-weight:800;text-align:right;color:#24305E;margin:6px 0;min-height:48px;}
+.ap-sel{width:100%;border:1.5px solid #e3e8f2;border-radius:2px;padding:12px;font-size:14px;font-weight:700;color:#24305E;margin:6px 0;min-height:48px;background:#fff;}
+.ap-err{background:#fdecec;color:#b91c1c;border-radius:2px;padding:9px 12px;font-size:12.5px;font-weight:700;margin:8px 0;}
+.ap-warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:2px;padding:10px 12px;font-size:12.5px;margin:0 12px 10px;}
+.ap-more{display:block;width:calc(100% - 24px);margin:2px 12px 16px;border:1px solid #e3e8f2;background:#fff;border-radius:2px;padding:12px;font-size:13px;font-weight:700;color:#24305E;}
 .ap-note-lb{font-size:12.5px;font-weight:700;color:#24305E;margin-top:8px;display:block;}
 .ap-req{color:#dc2626;}
 `;
@@ -199,7 +200,7 @@ export function ApprovalCluster({ token, branchId, onOpen, onExpired }) {
       <style>{CSS}</style>
       <div style={{ padding: '14px 16px', color: '#b42318', fontSize: 13.5 }}>
         ⚠ Không tải được mục Chờ duyệt. Kiểm tra kết nối rồi thử lại.
-        <button onClick={() => setRetryTick((t) => t + 1)} style={{ display: 'block', marginTop: 10, minHeight: 44, padding: '0 18px', borderRadius: 12, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
+        <button onClick={() => setRetryTick((t) => t + 1)} style={{ display: 'block', marginTop: 10, minHeight: 44, padding: '0 18px', borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
       </div>
     </div>
   );
@@ -251,12 +252,12 @@ export function ApprovalsFlow({ token, emp, branchId, branchName, initialType, o
           onBack={onBack} onOpen={(id) => setRoute({ v: 'detail', type: route.type, id })} onExpired={onExpired} />
       )}
       {route.v === 'detail' && (
-        <DetailView key={'d' + route.type + route.id} A={A} token={token} emp={emp}
+        <DetailView key={'d' + route.type + route.id} A={A} token={token} emp={emp} branchName={branchName}
           type={route.type} id={route.id} onBack={() => setRoute({ v: 'list', type: route.type })}
           onActed={(msg) => backToList(route.type, msg)} onExpired={onExpired} />
       )}
       {route.v === 'processed' && (
-        <ProcessedView key={'p' + branchId} A={A} onBack={onBack}
+        <ProcessedView key={'p' + branchId} A={A} emp={emp} branchName={branchName} onBack={onBack}
           onOpen={(type, id) => setRoute({ v: 'detail', type, id })} onExpired={onExpired} />
       )}
     </div>
@@ -291,15 +292,12 @@ function ListView({ A, token, emp, type, branchName, onBack, onOpen, onExpired }
 
   return (
     <div>
-      <div className="ap-head">
-        <button className="ap-back" onClick={onBack}>‹ Quay lại</button>
-        <div className="ap-hd-t">{meta.icon} {meta.label}</div>
-      </div>
-      <div className="ap-branch" style={{ padding: '0 12px 8px' }}>Chi nhánh: <b>{branchName}</b></div>
+      <HubHeader icon={meta.icon} title={meta.label} empName={(emp && emp.full_name) || ''} branchName={branchName} onBack={onBack} />
+      <div style={{ height: 12 }} />
       {listErr && (
-        <div style={{ margin: '0 12px 10px', padding: '10px 12px', borderRadius: 12, background: '#fef2f2', color: '#b42318', fontSize: 13 }}>
+        <div style={{ margin: '0 12px 10px', padding: '10px 12px', borderRadius: 2, background: '#fef2f2', color: '#b42318', fontSize: 13 }}>
           ⚠ Không tải được danh sách. {items.length === 0 ? 'Kiểm tra kết nối rồi thử lại.' : 'Đang hiện dữ liệu cũ.'}
-          <button onClick={() => load(1)} style={{ marginLeft: 8, minHeight: 44, padding: "0 14px", borderRadius: 10, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
+          <button onClick={() => load(1)} style={{ marginLeft: 8, minHeight: 44, padding: "0 14px", borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
         </div>
       )}
       {items.map((it) => (
@@ -383,9 +381,9 @@ function DebtsSection({ A, token, emp, onExpired }) {
       </div>
       {notice && <div className="ap-notice" style={{ margin: '0 0 10px' }}>{notice}</div>}
       {loadErr && (
-        <div style={{ padding: '10px 12px', borderRadius: 12, background: '#fef2f2', color: '#b42318', fontSize: 13, marginBottom: 8 }}>
+        <div style={{ padding: '10px 12px', borderRadius: 2, background: '#fef2f2', color: '#b42318', fontSize: 13, marginBottom: 8 }}>
           ⚠ Không tải được danh sách công nợ.
-          <button onClick={() => load(1)} style={{ marginLeft: 8, minHeight: 44, padding: '0 14px', borderRadius: 10, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
+          <button onClick={() => load(1)} style={{ marginLeft: 8, minHeight: 44, padding: '0 14px', borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
         </div>
       )}
       {items.map((it) => (
@@ -481,7 +479,7 @@ function DebtPaySheet({ A, token, emp, debt, onClose, onPaid, onExpired, onReloa
       <div className="ap-box" onClick={(e) => e.stopPropagation()}>
         <h4>Ghi thanh toán — {debt.code}</h4>
         <p>{debt.type === 'income' ? 'Thu' : 'Chi'}{debt.category_name ? ' · ' + debt.category_name : ''} · Đối tác: {debt.partner_name || 'Không đối tác'}</p>
-        <div style={{ background: '#f7f9fd', borderRadius: 12, padding: '10px 12px', marginBottom: 6 }}>
+        <div style={{ background: '#f7f9fd', borderRadius: 2, padding: '10px 12px', marginBottom: 6 }}>
           {numRow('Tổng tiền', fmtMoney(debt.amount) + 'đ')}
           {numRow('Đã trả', fmtMoney(debt.paid_amount) + 'đ')}
           {numRow('Còn nợ', fmtMoney(debt.remaining) + 'đ', true)}
@@ -511,7 +509,7 @@ function DebtPaySheet({ A, token, emp, debt, onClose, onPaid, onExpired, onReloa
   );
 }
 
-function ProcessedView({ A, onBack, onOpen, onExpired }) {
+function ProcessedView({ A, emp, branchName, onBack, onOpen, onExpired }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -529,10 +527,8 @@ function ProcessedView({ A, onBack, onOpen, onExpired }) {
   }, []);
   return (
     <div>
-      <div className="ap-head">
-        <button className="ap-back" onClick={onBack}>‹ Quay lại</button>
-        <div className="ap-hd-t">Đã xử lý hôm nay</div>
-      </div>
+      <HubHeader icon="✅" title="Đã xử lý hôm nay" empName={(emp && emp.full_name) || ''} branchName={branchName} onBack={onBack} />
+      <div style={{ height: 12 }} />
       {items.map((it) => (
         <button key={it.type + it.id} className="ap-card" onClick={() => onOpen(it.type, it.id)}>
           <div className="r1">
@@ -553,7 +549,7 @@ function ProcessedView({ A, onBack, onOpen, onExpired }) {
 }
 
 // ---------------- Chi tiết phiếu ----------------
-function DetailView({ A, token, emp, type, id, onBack, onActed, onExpired }) {
+function DetailView({ A, token, emp, branchName, type, id, onBack, onActed, onExpired }) {
   const meta = TYPES_META[type] || {};
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -576,8 +572,8 @@ function DetailView({ A, token, emp, type, id, onBack, onActed, onExpired }) {
 
   const doneAction = (msg) => { setConfirm(null); if (onActed) onActed(msg); else load(); };
 
-  if (loading) return (<div><div className="ap-head"><button className="ap-back" onClick={onBack}>‹ Quay lại</button></div><div className="ap-empty" style={{ margin: '0 12px' }}>Đang tải...</div></div>);
-  if (err || !data) return (<div><div className="ap-head"><button className="ap-back" onClick={onBack}>‹ Quay lại</button></div><div className="ap-err" style={{ margin: '0 12px' }}>{err}</div></div>);
+  if (loading) return (<div><HubHeader icon={meta.icon} title={meta.label} empName={(emp && emp.full_name) || ''} branchName={branchName} onBack={onBack} /><div className="ap-empty" style={{ margin: '12px' }}>Đang tải...</div></div>);
+  if (err || !data) return (<div><HubHeader icon={meta.icon} title={meta.label} empName={(emp && emp.full_name) || ''} branchName={branchName} onBack={onBack} /><div className="ap-err" style={{ margin: '12px' }}>{err}</div></div>);
 
   const rec = data.record || {};
   const branchNames = data.branch_names || [];
@@ -587,10 +583,8 @@ function DetailView({ A, token, emp, type, id, onBack, onActed, onExpired }) {
 
   return (
     <div>
-      <div className="ap-head">
-        <button className="ap-back" onClick={onBack}>‹ Quay lại</button>
-        <div className="ap-hd-t">{meta.icon} {meta.label}</div>
-      </div>
+      <HubHeader icon={meta.icon} title={meta.label} empName={(emp && emp.full_name) || ''} branchName={branchName} onBack={onBack} />
+      <div style={{ height: 12 }} />
       {/* TESTER fix 🟡c: dòng chi nhánh nổi bật ngay đầu màn chi tiết (quyết định chốt 5b của Đại Vương) */}
       <div className="ap-branchline">
         {type === 'transfer'

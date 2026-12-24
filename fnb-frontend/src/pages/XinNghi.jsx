@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import HubHeader from '../components/HubHeader';
 import axios from 'axios';
 import { API } from '../utils/api';
-import { getStaffSession, clearStaffSession, staffSessionExpired } from '../utils/staffSession'; // Gói phiên Hub (2026-11-05)
+import { getStaffSession, clearStaffSession, staffSessionExpired, staffBranchName } from '../utils/staffSession'; // Gói phiên Hub (2026-11-05)
 import DateInput from '../components/DateInput';
 
 // Trang nhân viên xin nghỉ theo ca (public, KHÔNG cần đăng nhập admin)
@@ -18,31 +19,31 @@ const ORANGE = '#F5A623';
 const CSS = `
 .xn-wrap{font-family:'Inter',-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;min-height:100vh;background:#f4f5f7;color:#1a1d26;padding-bottom:calc(24px + env(safe-area-inset-bottom));}
 .xn-wrap button{font-family:inherit;}
-.xn-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 12px 12px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
+.xn-hd{background:${NAVY};color:#fff;padding:14px 16px;position:sticky;top:0;z-index:20;border-radius:0 0 2px 2px;box-shadow:0 2px 12px rgba(36,48,94,.25);}
 .xn-hd-user{display:flex;align-items:center;gap:10px;}
 .xn-avatar{width:42px;height:42px;border-radius:50%;flex-shrink:0;background:${ORANGE};color:${NAVY};font-weight:800;font-size:18px;display:flex;align-items:center;justify-content:center;}
 .xn-name{font-size:15px;font-weight:700;line-height:1.25;}
 .xn-sub{font-size:12px;opacity:.75;margin-top:1px;}
 .xn-title{font-size:20px;font-weight:800;margin-top:12px;letter-spacing:-.2px;}
-.xn-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:10px;min-height:44px;white-space:nowrap;}
-.xn-card{background:#fff;border-radius:12px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+.xn-logout{background:rgba(255,255,255,.16);border:none;color:#fff;font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:2px;min-height:44px;white-space:nowrap;}
+.xn-card{background:#fff;border-radius:2px;margin:12px 16px 0;padding:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
 .xn-card h3{font-size:15px;font-weight:700;color:${NAVY};margin-bottom:10px;}
-.xn-bigbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border:none;border-radius:14px;background:${NAVY};color:#fff;font-size:16px;font-weight:800;}
+.xn-bigbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border:none;border-radius:2px;background:${NAVY};color:#fff;font-size:16px;font-weight:800;}
 .xn-bigbtn:active{transform:scale(.97);}
 .xn-bigbtn:disabled{opacity:.45;}
-.xn-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
+.xn-field{width:100%;min-height:50px;border:1.5px solid #e8e9ee;border-radius:2px;padding:10px 12px;font-size:15px;font-family:inherit;background:#fbfbfc;margin-top:6px;}
 .xn-field:focus{outline:none;border-color:${ORANGE};}
 .xn-label{font-size:13px;font-weight:700;color:#6b7280;margin-top:12px;display:block;}
-.xn-msg{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
-.xn-ok{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;}
-.xn-note{margin:12px 16px 0;padding:11px 14px;border-radius:12px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
+.xn-msg{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#fdeeee;border:1px solid #f5c9c9;color:#a12b2b;}
+.xn-ok{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:14px;font-weight:600;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;}
+.xn-note{margin:12px 16px 0;padding:11px 14px;border-radius:2px;font-size:13px;line-height:1.55;background:#fffbeb;border:1px solid #f5dfae;color:#8a5a00;}
 .xn-login{padding:0 16px 24px;}
-.xn-login-hd{background:${NAVY};color:#fff;margin:0 -16px 16px;padding:22px 20px 26px;border-radius:0 0 12px 12px;}
-.xn-login-card{background:#fff;border-radius:12px;padding:18px 16px;box-shadow:0 1px 3px rgba(16,24,40,.08);}
-.xn-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:12px;font-size:15px;font-weight:700;margin-top:16px;}
+.xn-login-hd{background:${NAVY};color:#fff;margin:0 -16px 16px;padding:22px 20px 26px;border-radius:0 0 2px 2px;}
+.xn-login-card{background:#fff;border-radius:2px;padding:18px 16px;box-shadow:0 1px 3px rgba(16,24,40,.08);}
+.xn-send{background:${NAVY};color:#fff;width:100%;min-height:50px;border:none;border-radius:2px;font-size:15px;font-weight:700;margin-top:16px;}
 .xn-send:disabled{opacity:.4;}
-.xn-row{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e8e9ee;border-radius:10px;padding:11px 12px;margin-bottom:8px;}
-.xn-badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700;}
+.xn-row{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e8e9ee;border-radius:2px;padding:11px 12px;margin-bottom:8px;}
+.xn-badge{display:inline-block;padding:2px 9px;border-radius:2px;font-size:11px;font-weight:700;}
 .xn-b-pending{background:#fef3c7;color:#b45309;}
 .xn-b-confirmed{background:#eef0f8;color:#24305E;}
 .xn-b-approved{background:#dcfce7;color:#15803d;}
@@ -139,7 +140,7 @@ export default function XinNghi() {
                 <div className="xn-login">
                     <div className="xn-login-hd">
                         <button onClick={goHub} aria-label="Quay lại hub"
-                          style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 10, minHeight: 44, marginBottom: 12 }}>‹ Về Cổng nhân viên</button>
+                          style={{ background: 'rgba(255,255,255,.16)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700, padding: '8px 14px', borderRadius: 2, minHeight: 44, marginBottom: 12 }}>‹ Quay lại</button>
                         <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>Xin nghỉ theo ca</h2>
                         <p style={{ opacity: .8, fontSize: 14 }}>Trang này dùng chung phiên đăng nhập của Cổng nhân viên.</p>
                     </div>
@@ -150,17 +151,7 @@ export default function XinNghi() {
                 </div>
             ) : (
                 <>
-                    <div className="xn-hd">
-                        <div className="xn-hd-user">
-                            <div className="xn-avatar">{(emp?.full_name || 'N')[0]}</div>
-                            <div style={{ flex: 1 }}>
-                                <div className="xn-name">{emp?.full_name || 'Nhân viên'}</div>
-                                <div className="xn-sub">Xin nghỉ theo ca</div>
-                            </div>
-                            <button className="xn-logout" onClick={goHub} aria-label="Quay lại hub">‹ Hub</button>
-                            <button className="xn-logout" onClick={logout}>Đăng xuất</button>
-                        </div>
-                    </div>
+                    <HubHeader icon="🏖️" title="Xin nghỉ theo ca" empName={(emp && emp.full_name) || 'Nhân viên'} branchName={staffBranchName(session) || (emp && emp.branch_name) || ''} onBack={goHub} onLogout={logout} />
 
                     <div className="xn-note">⏰ Chỉ được xin nghỉ trước giờ bắt đầu ca <b>ít nhất 48 giờ</b>. Sát giờ, vui lòng liên hệ quản lý trực tiếp.</div>
 
@@ -173,7 +164,7 @@ export default function XinNghi() {
                     {loadErr && (
                         <div className="xn-card" style={{ color: '#b42318' }}>
                             ⚠ Không tải được dữ liệu. Kiểm tra kết nối rồi thử lại.
-                            <button onClick={loadAll} style={{ display: 'block', marginTop: 10, minHeight: 44, padding: '0 18px', borderRadius: 12, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
+                            <button onClick={loadAll} style={{ display: 'block', marginTop: 10, minHeight: 44, padding: '0 18px', borderRadius: 2, border: '1px solid #d1d5db', background: '#fff', fontWeight: 700 }}>Thử lại</button>
                         </div>
                     )}
 
@@ -331,8 +322,8 @@ function SwapTab({ api, shifts, fmtD, onExpired }) {
                                 </div>
                             </div>
                             <div style={{ display: 'flex', gap: 6 }}>
-                                <button onClick={() => confirm(r.id, true)} disabled={actingId === r.id} style={{ background: '#dcfce7', color: '#15803d', border: 'none', borderRadius: 8, padding: '8px 12px', fontWeight: 700, minHeight: 44 }}>Đồng ý</button>
-                                <button onClick={() => confirm(r.id, false)} disabled={actingId === r.id} style={{ background: '#fee2e2', color: '#b91c1c', border: 'none', borderRadius: 8, padding: '8px 12px', fontWeight: 700, minHeight: 44 }}>Từ chối</button>
+                                <button onClick={() => confirm(r.id, true)} disabled={actingId === r.id} style={{ background: '#dcfce7', color: '#15803d', border: 'none', borderRadius: 2, padding: '8px 12px', fontWeight: 700, minHeight: 44 }}>Đồng ý</button>
+                                <button onClick={() => confirm(r.id, false)} disabled={actingId === r.id} style={{ background: '#fee2e2', color: '#b91c1c', border: 'none', borderRadius: 2, padding: '8px 12px', fontWeight: 700, minHeight: 44 }}>Từ chối</button>
                             </div>
                         </div>
                     ))}

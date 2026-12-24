@@ -42,6 +42,17 @@ class CouponController extends Controller
         if ($customer instanceof JsonResponse) {
             return $customer;
         }
+        // Coupon Mua 1 tặng 1 đơn đầu (chốt 22/12/2026): khách mới mở
+        // ví là hệ phát đúng 1 coupon theo nguồn ưu tiên mã mời > sàn
+        // > thường để dùng ngay ở đơn đầu. Fail-soft: lỗi phát không
+        // chặn xem ví.
+        try {
+            app(AutoIssueCouponService::class)->ensureFirstOrderCoupon($customer);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[Coupon] ensureFirstOrderCoupon failed', [
+                'customer' => $customer->id, 'msg' => $e->getMessage(),
+            ]);
+        }
         $status = $request->query('status', 'active');
         if (!in_array($status, ['active', 'expiring', 'used'], true)) {
             $status = 'active';
@@ -87,6 +98,18 @@ class CouponController extends Controller
                     'value' => $c->promotion->value,
                     'max_discount_amount' => $c->promotion->max_discount_amount,
                     'min_order_amount' => $c->promotion->min_order_amount,
+                    // Chữ coupon rõ ràng (22/12/2026): mô tả/điều kiện từ
+                    // cấu hình chương trình, cách tặng món, món tặng cố
+                    // định, cờ chồng — Mini App render động, không ghi cứng.
+                    'description' => $c->promotion->auto_config['description'] ?? null,
+                    'terms' => $c->promotion->auto_config['terms'] ?? null,
+                    'gift_mode' => PromotionService::isGiftLike($c->promotion)
+                        ? PromotionService::giftMode($c->promotion) : null,
+                    'gift_product_name' => $c->promotion->giftProduct?->name,
+                    'gift_quantity' => (int) ($c->promotion->gift_quantity ?? 1),
+                    'stack_with_coupon' => (bool) $c->promotion->stack_with_coupon,
+                    'valid_days' => isset($c->promotion->auto_config['valid_days'])
+                        ? (int) $c->promotion->auto_config['valid_days'] : null,
                 ] : null,
             ];
             // Phần C5: điều kiện HIỆN TẠI (thời gian/thứ/giờ/hạng/kênh) — điều kiện cần
@@ -147,13 +170,22 @@ class CouponController extends Controller
             return $customer;
         }
 
-        // Tạo referral_code nếu chưa có
+        // Tạo referral_code nếu chưa có — vòng lặp chống trùng cột unique
+        // (vá 22/12/2026: mã sinh một lần không kiểm trùng, đụng unique là
+        // 500 và màn Mời bạn hiện "Không tải được mã mời").
         if (empty($customer->referral_code)) {
-            $customer->referral_code = strtoupper(\Illuminate\Support\Str::random(8));
+            do {
+                $code = strtoupper(\Illuminate\Support\Str::random(8));
+            } while (Customer::where('referral_code', $code)->exists());
+            $customer->referral_code = $code;
             $customer->save();
         }
 
-        $referrals = \App\Models\Referral::with('referred:id,full_name,created_at')
+        // Vá 22/12/2026 (Zalo từ chối Version 8 — không tải được mã mời):
+        // bảng customers dùng cột `name`, KHÔNG có `full_name` (cột đó của
+        // employees) — eager load chọn full_name ném SQLSTATE 42S22, endpoint
+        // 500 mỗi khi khách đã có người được mời.
+        $referrals = \App\Models\Referral::with('referred:id,name,created_at')
             ->where('referrer_id', $customer->id)
             ->orderByDesc('created_at')
             ->get();
@@ -173,12 +205,20 @@ class CouponController extends Controller
                 && (!$cp01->starts_at || now()->gte($cp01->starts_at))
                 && (!$cp01->expires_at || now()->lte($cp01->expires_at));
             $promo = [
-                'discount_percent' => $cp02->type === 'percent' ? (float) $cp02->value : null,
-                'max_discount_amount' => $cp02->max_discount_amount !== null ? (float) $cp02->max_discount_amount : null,
+                // BOGO mời bạn (22/12/2026): cả bạn mới lẫn người mời
+                // nhận coupon Mua 1 tặng 1 — không còn giảm %. Số hạn/
+                // trần/đơn tối thiểu lấy động từ cấu hình.
+                'gift_mode' => PromotionService::giftMode($cp02),
+                'gift_product_name' => $cp02->giftProduct?->name,
+                'gift_quantity' => (int) ($cp02->gift_quantity ?? 1),
                 'min_order' => (float) ($cfg02['referral_min_order'] ?? 50000),
+                'min_order_amount' => (float) $cp02->min_order_amount,
                 'valid_days' => (int) ($cfg02['valid_days'] ?? 7),
                 'max_per_customer' => (int) ($cfg02['max_per_customer'] ?? 1),
                 'max_per_month' => (int) ($cfg02['max_per_month'] ?? 0),
+                'stack_with_coupon' => (bool) $cp02->stack_with_coupon,
+                'description' => $cfg02->auto_config['description'] ?? null,
+                'terms' => $cfg02->auto_config['terms'] ?? null,
                 'first_order_gift_active' => (bool) $giftActive,
             ];
         }
@@ -188,7 +228,7 @@ class CouponController extends Controller
             'total_invited' => $referrals->count(),
             'completed' => $completedCount,
             'referrals' => $referrals->map(fn ($r) => [
-                'name' => $r->referred->full_name ?? 'Bạn mới',
+                'name' => $r->referred->name ?? 'Bạn mới',
                 'status' => $r->status,
                 'completed_at' => $r->completed_at,
             ]),

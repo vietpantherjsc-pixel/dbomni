@@ -14,6 +14,7 @@ use App\Models\Promotion;
 use App\Models\Setting;
 use App\Models\Voucher;
 use App\Models\VoucherUsage;
+use App\Services\ConsentRecorder;
 use App\Services\InventoryService;
 use App\Services\LoyaltyService;
 use App\Services\NdamapsService;
@@ -58,9 +59,21 @@ class OnlineOrderController extends Controller
         $menu = Category::where('is_active', true)
             ->orderBy('sort_order', 'asc')
             ->with(['products' => function ($query) {
-                $query->where('is_active', true)->where('is_service_fee', false)->with(['options', 'prices.priceList', 'categoryPrices']);
+                // Vá khẩn món 0đ (2026-12-08): endpoint cũ cũng chỉ hiện món
+                // đang bật bán trên Zalo (lọc giá <= 0 nằm ở bước sau).
+                $query->where('is_active', true)->where('is_service_fee', false)->where('sell_on_zalo', true)->with(['options', 'prices.priceList', 'categoryPrices']);
             }])
             ->get();
+
+        // Vá khẩn món 0đ (2026-12-08): endpoint cũ áp cùng bộ lọc như
+        // /display-menus bản online — loại món có giá bán online đã phân
+        // giải (priceFor) <= 0, bỏ danh mục rỗng.
+        $menu = $menu->map(function ($cat) {
+            $cat->setRelation('products', $cat->products
+                ->reject(fn($p) => (float) $p->priceFor('online') <= 0)
+                ->values());
+            return $cat;
+        })->filter(fn($c) => $c->products->isNotEmpty())->values();
 
         // Gói 49i: gắn giá kênh online cho Mini App
         $menu->each(function ($cat) {
@@ -93,6 +106,10 @@ class OnlineOrderController extends Controller
                 }
                 return [
                     'cover_url' => $cover,
+                    // Spec bìa-theo-hạng (2026-12-02): bìa hạng MẶC ĐỊNH (Ban Mai)
+                    // cho trang Tài khoản khi khách chưa đăng nhập/chưa có hạng —
+                    // Account.jsx vốn đã gọi shop-info sẵn, không thêm lượt gọi mới.
+                    'default_tier_cover_url' => \App\Models\MembershipTier::where('is_default', true)->value('cover_url'),
                     // Gói Mini App 2026-10-30: cờ hiện mục Quét QR tích điểm ở trang Tài
                     // khoản — mặc định ẩn, Admin bật ở trang Zalo Mini App khi cần dùng.
                     'qr_claim_entry' => filter_var(Setting::get('miniapp_qr_claim_entry', '0'), FILTER_VALIDATE_BOOLEAN),
@@ -103,6 +120,14 @@ class OnlineOrderController extends Controller
         if (!empty($data['cover_url']) && !preg_match('#^https?://#i', $data['cover_url'])) {
             $data['cover_url'] = $request->getSchemeAndHttpHost() . '/' . ltrim($data['cover_url'], '/');
         }
+        if (!empty($data['default_tier_cover_url']) && !preg_match('#^https?://#i', $data['default_tier_cover_url'])) {
+            $data['default_tier_cover_url'] = $request->getSchemeAndHttpHost() . '/' . ltrim($data['default_tier_cover_url'], '/');
+        }
+        // Vá đệm cục bộ phía app (2026-12-08): trả kèm phiên bản catalog
+        // HIỆN TẠI (đọc ngoài đệm nên luôn tươi) — Mini App đối chiếu với
+        // phiên bản đã lưu trong máy: lệch là nạp lại thực đơn ngay, không
+        // dùng payload đệm cũ (gốc vụ thực đơn đã gỡ vẫn tái xuất trên app).
+        $data['catalog_version'] = \App\Support\CatalogCache::version();
         return response()->json(['success' => true, 'data' => $data])
             ->header('X-Catalog-Cache', $status);
     }
@@ -505,6 +530,39 @@ class OnlineOrderController extends Controller
     // NDAMaps = {place_id, label, short} (chưa có tọa độ), item Nominatim
     // = {lat, lng, label, short} như hiện tại. Client phân biệt theo
     // source + có/không place_id.
+    // Vá gợi ý địa chỉ (2026-12-09): chuẩn hóa tên tỉnh để đối chiếu
+    // liên nguồn (bỏ dấu + bỏ tiền tố Thành phố/Tỉnh) — Nominatim có
+    // thể trả "Ho Chi Minh City", danh mục tỉnh là "Thành phố Hồ Chí
+    // Minh", NDAMaps ghi ở cuối label.
+    private function normPlaceName(string $s): string
+    {
+        $s = mb_strtolower(trim($s));
+        $groups = [
+            'a' => 'àáạảãâầấậẩẫăằắặẳẵ', 'e' => 'èéẹẻẽêềếệểễ',
+            'i' => 'ìíịỉĩ', 'o' => 'òóọỏõôồốộổỗơờớợởỡ',
+            'u' => 'ùúụủũưừứựửữ', 'y' => 'ỳýỵỷỹ', 'd' => 'đ',
+        ];
+        $map = [];
+        foreach ($groups as $base => $chars) {
+            foreach (mb_str_split($chars) as $ch) {
+                $map[$ch] = $base;
+            }
+        }
+        $s = strtr($s, $map);
+        $s = preg_replace('/^(thanh pho|tinh)\s+/', '', $s);
+        return trim(preg_replace('/\s+/', ' ', $s));
+    }
+
+    private function placeNameMatches(string $candidate, string $target): bool
+    {
+        if ($target === '' || $candidate === '') {
+            return false;
+        }
+        $a = $this->normPlaceName($candidate);
+        $b = $this->normPlaceName($target);
+        return $a !== '' && $b !== '' && (str_contains($a, $b) || str_contains($b, $a));
+    }
+
     public function geocodeSuggest(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q', ''));
@@ -515,14 +573,37 @@ class OnlineOrderController extends Controller
         $lat = (float) $request->query('lat', 0);
         $lon = (float) $request->query('lon', 0);
         $session = $request->query('session');
+        // Vá 2026-12-09: ngữ cảnh tỉnh/phường khách ĐÃ CHỌN trong form —
+        // gợi ý bị giới hạn trong tỉnh đó ở cả 2 đường (trước đây không
+        // truyền, đường dự phòng trả kết quả toàn quốc lệch hẳn tỉnh).
+        $province = trim((string) $request->query('province', ''));
+        $ward = trim((string) $request->query('ward', ''));
         $items = (new NdamapsService())->autocomplete($q, $lat, $lon, is_string($session) ? $session : null);
         if ($items !== null) {
-            return response()->json(['success' => true, 'data' => ['source' => 'ndamaps', 'items' => $items]]);
+            // Vá 2026-12-09: NDAMaps trả [] = đã trả lời dứt khoát
+            // không có kết quả (kể cả sau lượt mở rộng 20km) — giữ
+            // đáp rỗng, KHÔNG rơi xuống dự phòng Nominatim.
+            if ($items === []) {
+                return response()->json(['success' => true, 'data' => ['source' => 'ndamaps', 'items' => []]]);
+            }
+            if ($province !== '') {
+                $inProvince = array_values(array_filter(
+                    $items,
+                    fn ($it) => $this->placeNameMatches((string) ($it['label'] ?? ''), $province)
+                ));
+                // Lọc rỗng (label không ghi tỉnh rõ) thì rơi xuống đường
+                // dự phòng có lọc tỉnh thay vì hiện kết quả ngoài tỉnh.
+                if ($inProvince) {
+                    return response()->json(['success' => true, 'data' => ['source' => 'ndamaps', 'items' => $inProvince]]);
+                }
+            } else {
+                return response()->json(['success' => true, 'data' => ['source' => 'ndamaps', 'items' => $items]]);
+            }
         }
         try {
             $params = [
-                'format' => 'json', 'limit' => 5, 'countrycodes' => 'vn',
-                'addressdetails' => 1, 'q' => $q,
+                'format' => 'json', 'limit' => 10, 'countrycodes' => 'vn',
+                'addressdetails' => 1, 'q' => $province !== '' ? $q . ', ' . $province : $q,
             ];
             if ($lat && $lon) {
                 // Viewbox ~2km quanh vị trí user để ưu tiên địa chỉ gần
@@ -538,6 +619,35 @@ class OnlineOrderController extends Controller
             $raw = @file_get_contents($url, false, $ctx);
             if ($raw === false) throw new \RuntimeException('Không kết nối được bản đồ');
             $data = json_decode($raw, true) ?: [];
+            // Vá 2026-12-09: GIỚI HẠN trong tỉnh khách đã chọn — kết
+            // quả ngoài tỉnh bị loại hẳn (trước đây viewbox bounded=0
+            // chỉ "ưu tiên" nên đường trùng tên ở tỉnh khác vẫn lọt).
+            // Có phường thì kết quả khớp phường lên trước.
+            if ($province !== '') {
+                $data = array_values(array_filter($data, function ($r) use ($province) {
+                    $a = $r['address'] ?? [];
+                    foreach (['state', 'city', 'town', 'county'] as $k) {
+                        if (!empty($a[$k]) && $this->placeNameMatches((string) $a[$k], $province)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }));
+            }
+            if ($ward !== '') {
+                usort($data, function ($x, $y) use ($ward) {
+                    $score = function ($r) use ($ward) {
+                        $a = $r['address'] ?? [];
+                        foreach (['suburb', 'village', 'hamlet', 'quarter', 'city_district', 'county'] as $k) {
+                            if (!empty($a[$k]) && $this->placeNameMatches((string) $a[$k], $ward)) {
+                                return 0;
+                            }
+                        }
+                        return 1;
+                    };
+                    return $score($x) <=> $score($y);
+                });
+            }
             $out = [];
             foreach (array_slice($data, 0, 5) as $r) {
                 if (empty($r['lat']) || empty($r['lon'])) continue;
@@ -629,7 +739,7 @@ class OnlineOrderController extends Controller
                 'state' => $addr['state'] ?? '',
             ]]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $this->clientErrorMessage($e)], 422);
+            return $this->clientErrorResponse($e, 422);
         }
     }
 
@@ -780,6 +890,58 @@ class OnlineOrderController extends Controller
         ];
         $out = [];
 
+        // Spec CP-10 trần động (2026-11-25, mục 4.3): mức trợ ship GIẢ ĐỊNH
+        // của panel = mức giảm của KM phí ship hợp lệ cao nhất trong cùng
+        // danh sách trả về (cả KM chung lẫn coupon ví) — trần hiệu lực của
+        // chương trình có khóa stack_ship_total_cap tính theo mức này;
+        // store() chốt lại theo trợ ship thật của đơn.
+        $assumedShipDiscount = 0.0;
+        if ($shippingFee > 0) {
+            $shipCandidates = \App\Models\Promotion::where('is_active', true)
+                ->where('type', 'shipping')
+                ->where(function ($q) use ($now) {
+                    $q->whereNull('starts_at')->orWhere('starts_at', '<=', $now);
+                })
+                ->where(function ($q) use ($now) {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>=', $now);
+                })
+                ->get();
+            foreach ($shipCandidates as $shipPromo) {
+                if (!empty($shipPromo->auto_config['trigger'])) {
+                    // Mẫu coupon ví phí ship: xét ở nhánh coupon ví bên dưới
+                    continue;
+                }
+                if (!$service->checkConditions($shipPromo, $ctx)['ok']) {
+                    continue;
+                }
+                $d = (float) $shipPromo->value <= 0 ? $shippingFee : min((float) $shipPromo->value, $shippingFee);
+                $assumedShipDiscount = max($assumedShipDiscount, $d);
+            }
+            if ($customer) {
+                $shipCoupons = \App\Models\CustomerCoupon::with('promotion')
+                    ->where('customer_id', $customer->id)
+                    ->where('status', 'active')
+                    ->where(function ($q) use ($now) {
+                        $q->whereNull('expires_at')->orWhere('expires_at', '>', $now);
+                    })
+                    ->get();
+                foreach ($shipCoupons as $shipCoupon) {
+                    $shipPromo = $shipCoupon->promotion;
+                    if (!$shipPromo || $shipPromo->type !== 'shipping') {
+                        continue;
+                    }
+                    if (!$service->checkConditions($shipPromo, $ctx)['ok']) {
+                        continue;
+                    }
+                    if (!$service->checkTrigger($shipPromo, $shipCoupon, $customer)['ok']) {
+                        continue;
+                    }
+                    $d = (float) $shipPromo->value <= 0 ? $shippingFee : min((float) $shipPromo->value, $shippingFee);
+                    $assumedShipDiscount = max($assumedShipDiscount, $d);
+                }
+            }
+        }
+
         // --- KM chung: chỉ chương trình đang trong cửa sổ hiệu lực (chưa bắt
         // đầu/đã kết thúc thì không xuất hiện, tránh rác danh sách) ---
         $promotions = \App\Models\Promotion::where('is_active', true)
@@ -797,6 +959,12 @@ class OnlineOrderController extends Controller
                 continue;
             }
             $chk = $service->checkConditions($promo, $ctx);
+            // Spec CP-11 (mục 2.4): chương trình có acq_source_required
+            // KHÔNG đạt điều kiện thì ẩn hẳn khỏi panel (không hiện dòng
+            // mờ như KM thường) — khách không thuộc diện không nhìn thấy.
+            if (!$chk['ok'] && !empty($promo->auto_config['acq_source_required'])) {
+                continue;
+            }
             if ($promo->type === 'shipping') {
                 // KM phí ship chỉ có nghĩa khi đơn có phí ship (giao hàng)
                 if ($shippingFee <= 0) {
@@ -829,16 +997,21 @@ class OnlineOrderController extends Controller
             $menuProductIds = $promo->scope === 'menu' && !empty($promo->scope_ids)
                 ? \Illuminate\Support\Facades\DB::table('menu_product')->whereIn('menu_id', $promo->scope_ids)->distinct()->pluck('product_id')->all()
                 : [];
-            $calc = $service->calculateDiscount($promo, $subtotal, $items, $menuProductIds);
+            $calc = $service->calculateDiscount($promo, $subtotal, $items, $menuProductIds, $assumedShipDiscount);
             $base = [
                 'kind' => 'promotion', 'promotion_id' => (int) $promo->id,
                 'code' => $promo->code, 'name' => $promo->name, 'type' => $promo->type,
                 'is_shipping' => false, 'stack_with_coupon' => (bool) $promo->stack_with_coupon,
                 'gift_product_name' => $calc['gift_product_name'],
+                'gift_mode' => \App\Services\PromotionService::isGiftLike($promo)
+                    ? \App\Services\PromotionService::giftMode($promo) : null,
+                'description' => $promo->auto_config['description'] ?? null,
+                'terms' => $promo->auto_config['terms'] ?? null,
+                'min_order_amount' => (float) $promo->min_order_amount,
             ];
             if ($chk['ok']) {
                 // Khớp đường eligible hiện tại: giảm 0 và không phải tặng món → không phải ưu đãi thật, bỏ qua
-                if ($calc['discount'] <= 0 && $promo->type !== 'gift') {
+                if ($calc['discount'] <= 0 && !\App\Services\PromotionService::isGiftLike($promo)) {
                     continue;
                 }
                 $out[] = $base + ['discount' => (int) round($calc['discount']), 'eligible' => true];
@@ -872,13 +1045,17 @@ class OnlineOrderController extends Controller
                 }
                 $chk = $service->checkConditions($promo, $ctx);
                 $trig = $chk['ok'] ? $service->checkTrigger($promo, $coupon, $customer) : $chk;
-                $calc = $service->discountFor($promo, $subtotal, $items, $shippingFee);
+                $calc = $service->discountFor($promo, $subtotal, $items, $shippingFee, $assumedShipDiscount);
                 $base = [
                     'kind' => 'wallet_coupon', 'customer_coupon_id' => (int) $coupon->id,
                     'code' => $coupon->code, 'name' => $promo->name, 'type' => $promo->type,
                     'is_shipping' => (bool) $calc['is_shipping'],
                     'stack_with_coupon' => (bool) $promo->stack_with_coupon,
                     'gift_product_name' => $calc['gift_product_name'],
+                    'gift_mode' => $calc['gift_mode'] ?? null,
+                    'description' => $promo->auto_config['description'] ?? null,
+                    'terms' => $promo->auto_config['terms'] ?? null,
+                    'min_order_amount' => (float) $promo->min_order_amount,
                     // L2 (2026-10-31): hạn dùng của coupon — dữ kiện phân biệt các
                     // coupon trùng tên/chiến dịch trong ví (cộng thêm, chỉ ở chế độ unified)
                     'expires_at' => $coupon->expires_at
@@ -888,7 +1065,7 @@ class OnlineOrderController extends Controller
                 if ($trig['ok'] && !$calc['unsupported']) {
                     $out[] = $base + ['discount' => (int) round($calc['discount']), 'eligible' => true];
                 } else {
-                    $reason = !$trig['ok'] ? $trig['reason'] : 'UNSUPPORTED_TYPE';
+                    $reason = !$trig['ok'] ? $trig['reason'] : ($calc['unsupported_reason'] ?? 'UNSUPPORTED_TYPE');
                     $out[] = $base + ['discount' => 0, 'eligible' => false,
                         'reason_code' => $reason,
                         'reason_text' => PromotionService::reasonText($reason, $promo),
@@ -905,8 +1082,8 @@ class OnlineOrderController extends Controller
                 return $a['eligible'] ? -1 : 1;
             }
             if ($a['eligible']) {
-                $aGift = $a['type'] === 'gift' ? 1 : 0;
-                $bGift = $b['type'] === 'gift' ? 1 : 0;
+                $aGift = in_array($a['type'], ['gift', 'bogo'], true) ? 1 : 0;
+                $bGift = in_array($b['type'], ['gift', 'bogo'], true) ? 1 : 0;
                 if ($aGift !== $bGift) {
                     return $aGift <=> $bGift;
                 }
@@ -1015,50 +1192,19 @@ class OnlineOrderController extends Controller
         ]]);
     }
 
-    // Thông tin tích điểm của KH theo SĐT
+    // Hồ sơ + tích điểm của khách ĐÃ ĐĂNG NHẬP (phiên token).
+    // Đợt 3 (Đại Vương chốt 2026-12-12): BỎ nhánh tra hồ sơ bằng cặp
+    // SĐT + mã TV (kèm đóng dấu đồng ý nguồn 'code_login') — mã TV không
+    // còn là chứng thực. Không có token hợp lệ → data=null như khách
+    // vãng lai (client Checkout/Account đã chịu được null).
     public function customer(Request $request): JsonResponse
     {
-        // Gói 11: đăng nhập bằng SĐT + Mã TV (bỏ tra cứu tự do bằng SĐT để bảo mật)
-        // Audit 2026-10-21 🟠10: member_code cho phép RỖNG — khách chưa có mã TV nhận
-        // data=null (khách vãng lai) thay vì lỗi 422 (lỗi này từng làm danh sách KM —
-        // kể cả KM công khai — trống lặng lẽ ở checkout). Vẫn KHÔNG tra khách chỉ bằng
-        // SĐT (giữ nguyên tắc bảo mật Gói 11).
-        // Spec đăng nhập SĐT + mật khẩu §3.2: token phiên được xét TRƯỚC cặp
-        // SĐT + mã; cặp chỉ còn hiệu lực khi tài khoản chưa đặt mật khẩu và
-        // mã không mang tiền tố IMP. Đường cứu "tra bằng mã IMP để xoay mã"
-        // của spec B §5.2 bị RÚT ở gói này (§7.2): cặp IMP chết ở mọi lớp,
-        // không xoay ở đây nữa (xoay chỉ còn ở lần xác thực Zalo đầu tiên).
         $customer = \App\Services\CustomerSessionService::resolveFromToken($request->bearerToken());
-        $codeRotated = false;
         if (!$customer) {
-            $validated = $request->validate([
-                'phone' => 'required|string|max:20',
-                'member_code' => 'nullable|string|max:20',
-            ]);
-            if (empty($validated['member_code'])) {
-                return response()->json(['success' => true, 'data' => null]);
-            }
-            $customer = Customer::with('tier')
-                ->where('phone', $validated['phone'])
-                ->where('member_code', $validated['member_code'])
-                ->first();
-            if (!$customer || !\App\Services\CustomerIdentityService::pairUsable($customer)) {
-                return response()->json(['success' => true, 'data' => null]);
-            }
-            // Đăng nhập bằng mã lần đầu mà chưa có mốc đồng ý → ghi mốc
-            // 'code_login' (chỉ ghi khi đang trống). Vá dứt điểm NĐ13
-            // (2026-11-13): chỉ ghi khi request mang cờ consent_agreed =
-            // true — lượt tra cứu hồ sơ tự động theo cặp mã không phải
-            // thời điểm đồng ý; khách đặt đơn đóng dấu qua cổng cờ ở
-            // store() (nguồn 'checkout').
-            if ($request->boolean('consent_agreed') && empty($customer->consent_agreed_at)) {
-                $customer->consent_agreed_at = now();
-                $customer->consent_source = 'code_login';
-                $customer->save();
-            }
-        } else {
-            $customer->load('tier');
+            return response()->json(['success' => true, 'data' => null]);
         }
+        $customer->load('tier');
+        $codeRotated = false;
         // Gói 12a + phán Đại Vương 2026-11-09: lịch sử Tài khoản ẩn đơn ĐÃ KẾT
         // THÚC (hoàn thành HOẶC hủy) quá 24h kể từ mốc kết thúc; đơn chưa kết
         // thúc vẫn hiện kể cả qua ngày. Mốc kết thúc = completed_at / cancelled_at,
@@ -1096,8 +1242,17 @@ class OnlineOrderController extends Controller
             // Spec mật khẩu §3.4/§5.4/§7.3: client dựa vào 3 cờ để chọn
             // màn bảo mật, ô email và ô đồng ý ở Checkout.
             'has_password' => !empty($customer->password_hash),
+            // Vá khẩn 22/12/2026 (chính sách Zalo 6.5): trạng thái liên kết
+            // để trang Tài khoản hiện mục "Liên kết tài khoản" đúng lúc.
+            'phone_linked' => !empty($customer->phone),
+            'zalo_linked' => !empty($customer->zalo_id),
             'email' => $customer->email,
             'has_consented' => !empty($customer->consent_agreed_at),
+            // Đợt 3 mục B (NĐ13): cờ chờ xác nhận pos_verbal + trạng thái B.
+            'consent_confirm_pending' => $customer->consentConfirmPending(),
+            'marketing_consent' => \App\Support\MarketingConsent::isEligible($customer),
+            'marketing_consent_at' => $customer->marketing_consent_at?->toIso8601String(),
+            'marketing_consent_revoked_at' => $customer->marketing_consent_revoked_at?->toIso8601String(),
             'points' => $customer->points,
             'total_spent' => (float) $customer->total_spent,
             'tier' => $customer->tier?->name,
@@ -1135,6 +1290,9 @@ class OnlineOrderController extends Controller
             'email' => 'nullable|email|max:150',
             // Spec mật khẩu §5.4: cờ đồng ý NĐ 13 ở đơn đầu (cổng cứng ở server).
             'consent_agreed' => 'nullable|boolean',
+            // Đợt 3 mục B: ô B tiếp thị tách riêng + phiên bản chính sách.
+            'marketing_consent' => 'nullable|boolean',
+            'policy_version' => 'nullable|string|max:50',
             'zalo_user_id' => 'nullable|string|max:100',
             'delivery_address' => 'required_if:order_type,delivery|nullable|string|max:255',
             'distance_km' => 'nullable|numeric|min:0|max:100', // Gói 55 p11ac: chỉ để tham khảo, server tự tính lại
@@ -1148,6 +1306,9 @@ class OnlineOrderController extends Controller
             // gửi kèm sẽ bị bỏ qua im lặng (spec mục 4.2).
             'note' => 'nullable|string|max:255',
             'referred_by' => 'nullable|string|max:20', // Gói 9: mã TV người giới thiệu
+            // Spec CP-11 (2026-11-25, mục 2.2): nguồn ngoại tuyến tiền tố
+            // SRC từ kho zm_acq của app — ghi bù vào hồ sơ ở đơn đầu.
+            'acq_source' => 'nullable|string|max:50',
             // Gói 64: bỏ VAT đơn online — giữ validate lỏng để không gãy client cũ (luôn bỏ qua khi tạo đơn)
             'delivery_note' => 'nullable|string|max:500',
             'province' => 'nullable|string|max:100',
@@ -1198,7 +1359,7 @@ class OnlineOrderController extends Controller
             if ($blocked) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Trả tại quán chỉ áp dụng cho đơn mang về/hẹn giờ.',
+                    'code' => 'pay_at_store_takeaway_only', 'error' => 'pay_at_store_takeaway_only', 'message' => 'Trả tại quán chỉ áp dụng cho đơn mang về/hẹn giờ.',
                 ], 422);
             }
         }
@@ -1274,21 +1435,39 @@ class OnlineOrderController extends Controller
 
             // Sổ #92 (2026-11-05): việc tạo đơn đóng vào một callable để vòng thử
             // lại bên dưới gọi lại được — thân transaction giữ nguyên từng dòng.
-            $createOrder = function () use ($validated, $promotionService, $loyaltyService, $shippingCodFee) {
-                return DB::transaction(function () use ($validated, $promotionService, $loyaltyService, $shippingCodFee) {
+            // Đợt 3 mục B: nguồn sự kiện đồng ý — đơn nhóm gắn attribute
+            // phía server (GroupOrderController), client không giả được.
+            $consentSource = $request->attributes->get('consent_source') === 'group_order'
+                ? 'group_order' : 'checkout';
+            $createOrder = function () use ($validated, $promotionService, $loyaltyService, $shippingCodFee, $consentSource) {
+                return DB::transaction(function () use ($validated, $promotionService, $loyaltyService, $shippingCodFee, $consentSource) {
                 $subtotal = 0;
                 $orderItemsData = [];
                 $promoItems = [];
 
                 // 1. Tính tiền theo GIÁ MENU phía server (Gói 49i: giá kênh online)
                 foreach ($validated['items'] as $item) {
-                    $product = Product::with(['prices.priceList', 'categoryPrices'])->findOrFail($item['product_id']);
+                    $product = Product::with(['prices.priceList', 'categoryPrices'])->find($item['product_id']);
+                    if (!$product) throw new \App\Exceptions\ClientErrorException('order_item_unavailable', 'Có món trong giỏ vừa hết hoặc ngưng bán. Bỏ món đó ra khỏi giỏ rồi đặt lại nhé.');
                     if ($product->is_service_fee) {
                         throw new Exception('Món phí dịch vụ do hệ thống tự tính.');
                     }
+                    // Vá khẩn món 0đ (2026-12-08, ngài phán áp luôn cờ): món
+                    // đang tắt bán trên Zalo thì từ chối tạo đơn online.
+                    if (empty($product->sell_on_zalo)) {
+                        throw new \App\Exceptions\ClientErrorException('order_item_no_price', 'Món ' . $product->name . ' hiện không bán trên kênh này. Bạn bỏ món đó khỏi giỏ hoặc chọn món khác nhé.');
+                    }
+                    // Vá khẩn món 0đ (2026-12-08): chốt chặn lớp 2 ở đường tạo
+                    // đơn — món chưa có giá bán online (online_price <= 0)
+                    // thì từ chối tạo đơn, đồng bộ luật ẩn ở /display-menus
+                    // và chặn cả đường gọi API trực tiếp.
+                    if ((float) $product->online_price <= 0) {
+                        throw new \App\Exceptions\ClientErrorException('order_item_no_price', 'Món ' . $product->name . ' hiện chưa có giá bán online nên chưa đặt được. Bạn bỏ món đó khỏi giỏ hoặc chọn món khác nhé.');
+                    }
                     $option = !empty($item['product_option_id'])
-                        ? ProductOption::findOrFail($item['product_option_id'])
+                        ? ProductOption::find($item['product_option_id'])
                         : null;
+                    if (!empty($item['product_option_id']) && !$option) throw new \App\Exceptions\ClientErrorException('order_item_unavailable', 'Có món trong giỏ vừa hết hoặc ngưng bán. Bỏ món đó ra khỏi giỏ rồi đặt lại nhé.');
                     // Gói 8a: cộng giá tất cả tùy chọn nhóm đã chọn
                     $groupOpts = !empty($item['option_ids'])
                         ? ProductOption::whereIn('id', $item['option_ids'])->get()
@@ -1320,6 +1499,13 @@ class OnlineOrderController extends Controller
                         'quantity' => $item['quantity'],
                         'line_total' => $lineTotal,
                         'unit_price' => $unitPrice,
+                        // BOGO tặng chính món (22/12/2026): mang size/tùy
+                        // chọn của dòng mua để dòng quà trừ kho đúng ly.
+                        'product_option_id' => $option ? $option->id : null,
+                        'option_ids' => $groupOpts->pluck('id')->map(fn($i) => (int) $i)->all(),
+                        'options' => $groupOpts->isNotEmpty()
+                            ? $groupOpts->pluck('name', 'id')->toArray()
+                            : null,
                     ];
                 }
 
@@ -1353,12 +1539,35 @@ class OnlineOrderController extends Controller
                     $customer->email_added_at = now();
                     $customer->save();
                 }
-                // Spec mật khẩu §5.4: đơn đầu kèm cờ đồng ý → ghi mốc nguồn
-                // 'checkout' (chỉ ghi khi mốc đang trống).
-                if (!empty($validated['consent_agreed']) && empty($customer->consent_agreed_at)) {
-                    $customer->consent_agreed_at = now();
-                    $customer->consent_source = 'checkout';
-                    $customer->save();
+                // Spec mật khẩu §5.4 + Đợt 3 mục B: đơn kèm cờ đồng ý A →
+                // ghi mốc + sự kiện membership/granted (chỉ khi mốc đang
+                // trống, ConsentRecorder tự no-op nếu đã có). Tích B thì
+                // cấp B cùng nguồn — CHỈ khi khách mới tạo tại đơn này
+                // hoặc đã xác thực danh tính: khách vãng lai gõ SĐT người
+                // khác không cấp được đồng ý tiếp thị hộ hồ sơ đó.
+                if (!empty($validated['consent_agreed'])) {
+                    ConsentRecorder::grantMembership($customer, $consentSource, $validated['policy_version'] ?? null);
+                }
+                if (!empty($validated['marketing_consent']) && ($customerJustCreated || $identityVerified)) {
+                    ConsentRecorder::grantMarketing($customer, $consentSource, $validated['policy_version'] ?? null);
+                }
+                // Spec CP-11 (2026-11-25, mục 2.3 — điểm ghi 2): ghi bù
+                // nguồn ngoại tuyến vào hồ sơ khi cột đang trống VÀ đây là
+                // đơn hiệu lực đầu tiên của khách (0 đơn zalo chưa hủy
+                // trước đơn này — cùng cơ số đếm với first_order_only).
+                // Khách đã có đơn cũ thì KHÔNG ghi (tránh gán nguồn sai);
+                // ghi xong không bao giờ ghi đè (write-once).
+                $acqRaw = $validated['acq_source'] ?? null;
+                if ($acqRaw && empty($customer->acq_source)
+                    && str_starts_with(strtoupper((string) $acqRaw), 'SRC')) {
+                    $priorEffective = Order::where('customer_id', $customer->id)
+                        ->where('online_channel', 'zalo')
+                        ->where('status', '!=', 'cancelled')
+                        ->count();
+                    if ($priorEffective === 0) {
+                        $customer->acq_source = strtoupper((string) $acqRaw);
+                        $customer->save();
+                    }
                 }
 
                 // 3. Phí ship (đơn giao hàng) — Spec phí giao MỘT NGUỒN
@@ -1396,19 +1605,19 @@ class OnlineOrderController extends Controller
                 if (!empty($validated['voucher_code'])) {
                     $voucher = Voucher::where('code', $validated['voucher_code'])
                         ->where('is_active', true)->lockForUpdate()->first();
-                    if (!$voucher) throw new Exception('Mã voucher không hợp lệ.');
+                    if (!$voucher) throw new \App\Exceptions\ClientErrorException('voucher_invalid', 'Mã voucher không hợp lệ.');
                     if ($voucher->usage_limit && $voucher->used_count >= $voucher->usage_limit) {
-                        throw new Exception('Voucher đã hết lượt sử dụng.');
+                        throw new \App\Exceptions\ClientErrorException('voucher_exhausted', 'Voucher đã hết lượt sử dụng.');
                     }
                     if ($voucher->expires_at && now()->isAfter($voucher->expires_at)) {
-                        throw new Exception('Voucher đã hết hạn.');
+                        throw new \App\Exceptions\ClientErrorException('voucher_expired', 'Voucher đã hết hạn.');
                     }
                     // Gói 55 p11ac: kiểm tra thời gian bắt đầu hiệu lực
                     if ($voucher->starts_at && now()->isBefore($voucher->starts_at)) {
-                        throw new Exception('Voucher chưa đến thời gian áp dụng.');
+                        throw new \App\Exceptions\ClientErrorException('voucher_not_started', 'Voucher chưa đến thời gian áp dụng.');
                     }
                     if ($subtotal < $voucher->min_order_amount) {
-                        throw new Exception('Chưa đạt giá trị tối thiểu của voucher.');
+                        throw new \App\Exceptions\ClientErrorException('MIN_ORDER', 'Chưa đạt giá trị tối thiểu của voucher.');
                     }
                     // Gói 55 p11af (P0-12): giới hạn số lần mỗi khách được dùng voucher
                     if ($voucher->per_customer_limit && $customer) {
@@ -1417,7 +1626,7 @@ class OnlineOrderController extends Controller
                             ->lockForUpdate()
                             ->count();
                         if ($usedTimes >= $voucher->per_customer_limit) {
-                            throw new Exception('Bạn đã dùng hết lượt của mã khuyến mãi này.');
+                            throw new \App\Exceptions\ClientErrorException('promotion_usage_limit', 'Bạn đã dùng hết lượt của mã khuyến mãi này.');
                         }
                     }
                     $voucherDiscount = $voucher->type === 'fixed'
@@ -1458,10 +1667,10 @@ class OnlineOrderController extends Controller
                         ->findOrFail($validated['customer_coupon_id']);
                     // Kiểm tra chủ sở hữu
                     if ((int) $coupon->customer_id !== (int) $customer->id) {
-                        throw new Exception('Coupon không thuộc về bạn.');
+                        throw new \App\Exceptions\ClientErrorException('coupon_not_owned', 'Coupon không thuộc về bạn.');
                     }
                     if (!$coupon->isUsable()) {
-                        throw new Exception('Coupon đã hết hạn hoặc đã dùng.');
+                        throw new \App\Exceptions\ClientErrorException('coupon_used_or_expired', 'Coupon đã hết hạn hoặc đã dùng.');
                     }
                     $promo = $coupon->promotion;
                     if (!$promo) {
@@ -1489,7 +1698,7 @@ class OnlineOrderController extends Controller
                     // KHÔNG bị đánh dấu used khi giảm 0 do không hỗ trợ.
                     $calc = $promotionService->discountFor($promo, $subtotal, $promoItems, $shippingFee);
                     if ($calc['unsupported']) {
-                        throw new Exception(\App\Services\PromotionService::reasonText('UNSUPPORTED_TYPE', $promo));
+                        throw new Exception(\App\Services\PromotionService::reasonText($calc['unsupported_reason'] ?? 'UNSUPPORTED_TYPE', $promo));
                     }
                     if ($calc['is_shipping']) {
                         $couponIsShipping = true;
@@ -1500,7 +1709,11 @@ class OnlineOrderController extends Controller
                         $giftProduct = Product::findOrFail($calc['gift_product_id']);
                         $giftLinePending = [
                             'product_id' => $giftProduct->id,
+                            // Dòng quà gắn size/tùy chọn (chính món: theo
+                            // dòng mua; cố định: mặc định) để trừ kho gồm
+                            // bao bì ly/nắp + định mức size, giá vốn đúng.
                             'product_option_id' => null,
+                            'options' => $calc['gift_options'] ?? null,
                             'product_name' => $giftProduct->name . ' (Coupon tặng)',
                             'price' => 0, 'unit_price' => 0,
                             'quantity' => $calc['gift_quantity'],
@@ -1543,7 +1756,7 @@ class OnlineOrderController extends Controller
                         'shipping_fee' => $shippingFee, // Gói 10c: để tính KM phí ship
                     ]);
                     $found = collect($eligible)->firstWhere('id', (int) $validated['promotion_id']);
-                    if (!$found) throw new Exception('Khuyến mại không còn hiệu lực.');
+                    if (!$found) throw new \App\Exceptions\ClientErrorException('promotion_inactive', 'Khuyến mại không còn hiệu lực.');
                     $appliedPromotion = Promotion::findOrFail($validated['promotion_id']);
                     // Gói 10c: KM phí ship -> trừ thẳng vào phí ship, không cộng vào discount chung
                     if ($appliedPromotion->type === 'shipping') {
@@ -1554,18 +1767,58 @@ class OnlineOrderController extends Controller
                     } else {
                         $promotionDiscount = min((float) $found['discount'], $subtotal);
                     }
-                    if ($appliedPromotion && $appliedPromotion->type === 'gift' && $appliedPromotion->gift_product_id) {
-                        $giftProduct = Product::findOrFail($appliedPromotion->gift_product_id);
+                    if ($appliedPromotion && \App\Services\PromotionService::isGiftLike($appliedPromotion)) {
+                        // BOGO 2 cách setup: resolve món tặng thật theo giỏ
+                        // (chính món đang mua / món cố định + size mặc định).
+                        $giftCalc = $promotionService->discountFor($appliedPromotion, $subtotal, $promoItems, $shippingFee, $shippingDiscount);
+                        if ($giftCalc['unsupported'] || !$giftCalc['gift_product_id']) {
+                            throw new Exception(\App\Services\PromotionService::reasonText($giftCalc['unsupported_reason'] ?? 'UNSUPPORTED_TYPE', $appliedPromotion));
+                        }
+                        $giftProduct = Product::findOrFail($giftCalc['gift_product_id']);
                         // Chuẩn bị dòng quà (thêm vào đơn ở bước 5d; gift không tham gia so sánh cộng dồn)
                         $giftLinePending = [
                             'product_id' => $giftProduct->id,
                             'product_option_id' => null,
+                            'options' => $giftCalc['gift_options'] ?? null,
                             'product_name' => $giftProduct->name . ' (KM tặng)',
                             'price' => 0, 'unit_price' => 0,
-                            'quantity' => $appliedPromotion->gift_quantity,
+                            'quantity' => $giftCalc['gift_quantity'],
                             'subtotal' => 0, 'total_price' => 0, 'discount_amount' => 0,
                             'note' => 'Quà tặng từ KM: ' . $appliedPromotion->name,
                         ];
+                    }
+                }
+
+                // 5c. Spec CP-10 trần động (2026-11-25, mục 4.3): các đường
+                // tính giảm ở bước 5 chạy TRƯỚC khi trợ ship của đơn chốt
+                // xong (hoặc panel tính theo trợ ship giả định) — tại đây
+                // $shippingDiscount đã là số THẬT của đơn, chốt lại trần
+                // cho chương trình có khóa stack_ship_total_cap qua hàm
+                // chung effectiveMaxDiscount() trước khi §5d phân xử:
+                // - Đường promotion_id (tiền hàng): tính lại bằng
+                //   discountFor() với trợ ship thật (khôi phục đúng trần
+                //   tĩnh khi đơn không hưởng trợ ship nào).
+                // - Đường coupon ví (cả 2 vai: phía KM đi một mình và phía
+                //   coupon đi cùng promotion_id): chỉ cần hạ trần khi đơn
+                //   có trợ ship thật > 0 (không có thì số đã tính đúng).
+                if (!empty($validated['promotion_id']) && $appliedPromotion && $promotionDiscount > 0) {
+                    $recalc = $promotionService->discountFor($appliedPromotion, $subtotal, $promoItems, $shippingFee, $shippingDiscount);
+                    if (!$recalc['is_shipping'] && !$recalc['gift_product_id'] && !$recalc['unsupported']) {
+                        $promotionDiscount = min((float) $recalc['discount'], $subtotal);
+                    }
+                }
+                if ($shippingDiscount > 0) {
+                    if ($couponDiscount > 0 && $couponSourcePromo) {
+                        $walletCap = $promotionService->effectiveMaxDiscount($couponSourcePromo, $shippingDiscount);
+                        if ($walletCap !== null) {
+                            $couponDiscount = min($couponDiscount, $walletCap);
+                        }
+                    }
+                    if (empty($validated['promotion_id']) && $promotionDiscount > 0 && $couponStackPromo) {
+                        $walletCap = $promotionService->effectiveMaxDiscount($couponStackPromo, $shippingDiscount);
+                        if ($walletCap !== null) {
+                            $promotionDiscount = min($promotionDiscount, $walletCap);
+                        }
                     }
                 }
 
@@ -1663,7 +1916,7 @@ class OnlineOrderController extends Controller
                     } else {
                         $appliedVoucher = null;
                     }
-                    $promoWins = $appliedPromotion && $appliedPromotion->type !== 'gift' && $promotionDiscount > 0
+                    $promoWins = $appliedPromotion && !\App\Services\PromotionService::isGiftLike($appliedPromotion) && $promotionDiscount > 0
                         && $promotionDiscount >= $voucherDiscount;
                     if (!$promoWins) {
                         $appliedPromotion = null;
@@ -1869,9 +2122,12 @@ class OnlineOrderController extends Controller
                 'message' => $e->getMessage(),
             ]);
             // Gói SEC2: không lộ message SQL thô ra client
-            $message = $e instanceof \Illuminate\Database\QueryException
-                ? 'Có lỗi xảy ra. Vui lòng thử lại.'
-                : $e->getMessage();
+            // Bảng câu báo 2026-12-02: exception mang mã lỗi -> trả code+error;
+            // còn lại qua clientErrorMessage() (sàng message nội bộ, giữ nghiệp vụ).
+            if ($e instanceof \App\Exceptions\ClientErrorException) {
+                return $this->clientErrorResponse($e, 400);
+            }
+            $message = $this->clientErrorMessage($e);
             return response()->json(['success' => false, 'message' => $message], 400);
         }
     }
@@ -1903,7 +2159,10 @@ class OnlineOrderController extends Controller
         $order = Order::with(['items.product', 'promotion'])
             ->where('code', $code)
             ->where('online_channel', 'zalo')
-            ->firstOrFail();
+            ->first();
+        if (!$order) {
+            return response()->json(['success' => false, 'code' => 'order_not_found', 'error' => 'order_not_found', 'message' => 'Không tìm thấy đơn này. Kiểm tra lại mã đơn và số điện thoại đã dùng khi đặt nhé.'], 404);
+        }
 
         // Audit 2026-10-23 BM-03: mã đơn liệt kê được theo ngày — tra cứu bắt buộc
         // SĐT khớp SĐT đặt đơn (như cancel), chuẩn hóa +84/84 -> 0, so hash_equals.
@@ -1918,14 +2177,14 @@ class OnlineOrderController extends Controller
         $reqPhone = $norm($request->query('phone', ''));
         $orderPhone = $norm($order->customer_phone);
         if ($reqPhone === '' || $orderPhone === '' || !hash_equals($orderPhone, $reqPhone)) {
-            return response()->json(['success' => false, 'message' => 'Không tìm thấy đơn hoặc SĐT không khớp.'], 404);
+            return response()->json(['success' => false, 'code' => 'order_not_found', 'error' => 'order_not_found', 'message' => 'Không tìm thấy đơn này. Kiểm tra lại mã đơn và số điện thoại đã dùng khi đặt nhé.'], 404);
         }
 
         // Gói 12a + phán 2026-11-09: đơn đã kết thúc (hoàn thành/hủy) quá
         // 24h kể từ mốc kết thúc thì ẩn khỏi Mini App
         // (server vẫn giữ đủ để tính điểm và hạng thành viên).
         if ($this->isExpiredForMiniApp($order)) {
-            return response()->json(['success' => false, 'message' => 'Đơn đã quá hạn tra cứu.'], 404);
+            return response()->json(['success' => false, 'code' => 'order_tracking_expired', 'error' => 'order_tracking_expired', 'message' => 'Đơn này đã quá thời gian theo dõi trên ứng dụng. Cần tra cứu thêm, gọi quán để được hỗ trợ nhé.'], 404);
         }
 
         // Spec QR 2026-10-21: đơn BANK chưa được xác nhận tiền → trả kèm thông tin CK
@@ -2081,7 +2340,10 @@ class OnlineOrderController extends Controller
         $validated = $request->validate([
             'phone' => 'required|string|max:20',
         ]);
-        $order = Order::where('code', $code)->where('online_channel', 'zalo')->firstOrFail();
+        $order = Order::where('code', $code)->where('online_channel', 'zalo')->first();
+        if (!$order) {
+            return response()->json(['success' => false, 'code' => 'order_not_found', 'error' => 'order_not_found', 'message' => 'Không tìm thấy đơn này. Kiểm tra lại mã đơn và số điện thoại đã dùng khi đặt nhé.'], 404);
+        }
 
         $norm = function ($p) {
             $d = preg_replace('/[^0-9]/', '', (string) $p);
@@ -2102,7 +2364,7 @@ class OnlineOrderController extends Controller
         }
         if ($order->pay_channel !== 'BANK' || $order->payment_status !== 'pending_payment'
             || in_array($order->status, ['cancelled', 'completed'], true)) {
-            return response()->json(['success' => false, 'message' => 'Đơn không còn ở trạng thái chờ thanh toán.'], 422);
+            return response()->json(['success' => false, 'code' => 'order_not_pending_payment', 'error' => 'order_not_pending_payment', 'message' => 'Đơn không còn ở trạng thái chờ thanh toán.'], 422);
         }
 
         $order->update(['customer_notified_at' => now()]);
@@ -2122,7 +2384,10 @@ class OnlineOrderController extends Controller
                 'phone' => 'required|string|max:20',
             ]);
             $order = DB::transaction(function () use ($code, $validated, $loyaltyService) {
-                $order = Order::where('code', $code)->where('online_channel', 'zalo')->lockForUpdate()->firstOrFail();
+                $order = Order::where('code', $code)->where('online_channel', 'zalo')->lockForUpdate()->first();
+                if (!$order) {
+                    throw new \App\Exceptions\ClientErrorException('order_not_found', 'Không tìm thấy đơn này. Kiểm tra lại mã đơn và số điện thoại đã dùng khi đặt nhé.');
+                }
                 // Xác thực SĐT người hủy khớp với SĐT đặt đơn (chuẩn hóa +84/84 -> 0)
                 $norm = function ($p) {
                     $d = preg_replace('/[^0-9]/', '', (string) $p);
@@ -2134,7 +2399,7 @@ class OnlineOrderController extends Controller
                 $reqPhone = $norm($validated['phone']);
                 $orderPhone = $norm($order->customer_phone);
                 if ($reqPhone === '' || $orderPhone === '' || !hash_equals($orderPhone, $reqPhone)) {
-                    throw new Exception('Số điện thoại không khớp với đơn hàng.');
+                    throw new \App\Exceptions\ClientErrorException('order_not_found', 'Không tìm thấy đơn này. Kiểm tra lại mã đơn và số điện thoại đã dùng khi đặt nhé.');
                 }
                 // Audit toàn diện 2026-10-21 🟠12: nới cho đơn chờ thanh toán qua
                 // Checkout SDK — BANK đang chờ CK (pending_payment) và COD đã được
@@ -2146,15 +2411,19 @@ class OnlineOrderController extends Controller
                 // KHOẢN (transfer_notified) KHÔNG cho hủy online nữa — quán phải
                 // đối soát tiền thật trước khi hoàn, khách cần hủy thì gọi quán.
                 // Vá A4 (2026-11-12, TESTER §GL): cổng phải nhận CẢ HAI dấu hiệu
+                if ($order->status === 'cancelled') {
+                    throw new \App\Exceptions\ClientErrorException('order_already_cancelled', 'Đơn đã bị hủy.');
+                }
                 // báo CK — nút "Đã chuyển khoản" MỚI (transferMark) chỉ ghi mốc
                 // customer_notified_at, giữ nguyên pending_payment, nên chỉ nhìn
                 // trạng thái là lọt. Có mốc báo CK → chặn như transfer_notified.
                 if ($order->payment_status === 'transfer_notified' || !empty($order->customer_notified_at)) {
-                    throw new Exception('Đơn đã chuyển khoản, không thể hủy online. Vui lòng gọi quán để được hỗ trợ hoàn tiền.');
+                    $branchPhone = $order->branch?->phone;
+                    throw new \App\Exceptions\ClientErrorException('cancel_blocked_transferred', 'Đơn đã báo chuyển khoản nên không hủy online được. Cần hủy, gọi quán' . ($branchPhone ? ' ' . $branchPhone : '') . ' để được hỗ trợ.');
                 }
                 $awaitingPay = in_array($order->payment_status, ['pending', 'pending_payment', 'confirmed'], true);
                 if (!in_array($order->status, ['pending', 'confirmed'], true) || !$awaitingPay) {
-                    throw new Exception('Đơn đang được chuẩn bị, không thể hủy online. Vui lòng gọi quán.');
+                    throw new \App\Exceptions\ClientErrorException('cancel_blocked_preparing', 'Đơn đang được chuẩn bị, không thể hủy online. Vui lòng gọi quán.');
                 }
                 $order->status = 'cancelled';
                 $order->cancel_reason = 'Khách hủy trên Mini App';
@@ -2188,9 +2457,14 @@ class OnlineOrderController extends Controller
 
                 return $order;
             });
+            // Vá khẩn Checkout SDK 21/12/2026: khách tự hủy đơn SDK đang
+            // chờ → báo thất bại (−1) về Zalo, giao dịch không treo "Đang
+            // chờ kết quả". Fail-soft, lỗi gọi Zalo không chặn hủy; job
+            // đối soát thử lại nếu báo hụt.
+            app(\App\Services\ZaloPaymentService::class)->reportFinalOutcome($order);
             return response()->json(['success' => true, 'message' => 'Đã hủy đơn hàng.']);
         } catch (Exception $e) {
-            return response()->json(['success' => false, 'message' => $this->clientErrorMessage($e)], 400);
+            return $this->clientErrorResponse($e, 400);
         }
     }
 
@@ -2201,44 +2475,40 @@ class OnlineOrderController extends Controller
     public function claim(Request $request, string $code, LoyaltyService $loyaltyService): JsonResponse
     {
         try {
+            // Đợt 3 (2026-12-12): khách lấy từ PHIÊN TOKEN (Zalo/mật
+            // khẩu), không còn cặp SĐT + mã TV. claim_token trong QR giữ
+            // vai trò bằng chứng sở hữu đơn.
             $validated = $request->validate([
                 'claim_token' => 'required|string',
-                'member_code' => 'required|string|max:20',
-                'phone' => 'required|string|max:20',
             ]);
+            $customer = \App\Services\CustomerSessionService::customerFromRequest($request);
+            if (!$customer) {
+                throw new \App\Exceptions\ClientErrorException('claim_member_required', 'Hãy đăng nhập Tài khoản bằng Zalo hoặc mật khẩu trước khi quét.');
+            }
 
             // Gói SEC: lock + check token TRONG transaction (chống quét QR 2 lần)
-            DB::transaction(function () use ($code, $validated, $loyaltyService) {
-                $order = Order::where('code', $code)->lockForUpdate()->firstOrFail();
+            DB::transaction(function () use ($code, $validated, $loyaltyService, $customer) {
+                $order = Order::where('code', $code)->lockForUpdate()->first();
+                if (!$order) {
+                    throw new \App\Exceptions\ClientErrorException('order_not_found', 'Không tìm thấy đơn hàng với mã này.');
+                }
 
                 if (!$order->claim_token || !hash_equals($order->claim_token, $validated['claim_token'])) {
-                    throw new Exception('Mã QR không hợp lệ hoặc đã được sử dụng.');
+                    throw new \App\Exceptions\ClientErrorException('claim_token_invalid', 'Mã QR không hợp lệ hoặc đã được sử dụng.');
                 }
                 if ($order->claim_expires_at && $order->claim_expires_at->isPast()) {
-                    throw new Exception('Mã QR đã hết hạn. Nhờ thu ngân tạo mã mới.');
+                    throw new \App\Exceptions\ClientErrorException('claim_token_expired', 'Mã QR đã hết hạn. Nhờ thu ngân tạo mã mới.');
                 }
                 // Spec dời mốc tích điểm (2026-11-13 mục 9 + M-08): đơn
                 // COMPLETED vẫn gán được — đơn hoàn thành khi chưa gắn
                 // khách thì claim là điểm kích hoạt earn (N4); chỉ đơn đã
                 // HỦY mới chặn (câu lỗi giữ nguyên văn bản cũ).
                 if ($order->status === 'cancelled') {
-                    throw new Exception('Đơn đã hoàn thành/hủy, không gán được.');
+                    throw new \App\Exceptions\ClientErrorException('claim_order_closed', 'Đơn đã hoàn thành/hủy, không gán được.');
                 }
 
-                $customer = Customer::where('member_code', $validated['member_code'])
-                    ->where('phone', $validated['phone'])
-                    ->first();
-                if (!$customer) {
-                    throw new Exception('Không tìm thấy thành viên. Hãy đăng nhập Tài khoản trước.');
-                }
-                // Spec mật khẩu §3.2: cặp SĐT + mã chết ở mọi endpoint quyền
-                // lợi khi tài khoản đã đặt mật khẩu hoặc mã mang tiền tố IMP
-                // (cùng thông báo chung như không tìm thấy — không lộ lý do).
-                if (!\App\Services\CustomerIdentityService::pairUsable($customer)) {
-                    throw new Exception('Không tìm thấy thành viên. Hãy đăng nhập Tài khoản trước.');
-                }
                 if ($order->customer_id && (int) $order->customer_id !== (int) $customer->id) {
-                    throw new Exception('Đơn đã được gán cho thành viên khác.');
+                    throw new \App\Exceptions\ClientErrorException('claim_order_assigned', 'Đơn đã được gán cho thành viên khác.');
                 }
 
                 // Gói 55 p11ae: chỉ tích bù khi TV vừa được gán trong lần claim NÀY.
@@ -2275,7 +2545,7 @@ class OnlineOrderController extends Controller
                 ],
             ]]);
         } catch (Exception $e) {
-            return response()->json(['success' => false, 'message' => $this->clientErrorMessage($e)], 400);
+            return $this->clientErrorResponse($e, 400);
         }
     }
 
@@ -2293,6 +2563,12 @@ class OnlineOrderController extends Controller
                 return response()->json(['success' => false, 'message' => 'Đơn hàng không thuộc chi nhánh bạn được phân công.'], 403);
             }
         }
+        // Spec ca két POS hợp nhất mục 2.7.2: xác nhận thanh toán đơn
+        // online ở bề mặt nhân viên bắt buộc chi nhánh đang mở ca.
+        $gateBranch = Order::where('id', $id)->value('branch_id');
+        if ($gateBranch !== null && ($deny = \App\Support\ShiftGate::requireOpenShift($request, (int) $gateBranch))) {
+            return $deny;
+        }
         try {
             // Thân nghiệp vụ (trừ kho + paid + tích điểm + coupon + tạo đơn
             // hãng) đã tách sang điểm xác nhận CHUNG OnlinePaymentConfirmer
@@ -2301,12 +2577,28 @@ class OnlineOrderController extends Controller
             $order = Order::findOrFail($id);
             $order = app(\App\Services\OnlinePaymentConfirmer::class)->confirm($order);
 
+            // Spec ca két mục 2.7.3 + ĐX-C: doanh thu đơn online ghi vào
+            // ca đang mở tại thời điểm nhân viên xác nhận (đơn BANK trả
+            // trước cũng ghi tại mốc này, cột Chuyển khoản — không vào
+            // tiền mặt kỳ vọng vì tổng két chỉ cộng payment_method cash).
+            \App\Support\ShiftGate::attachAtPayment($order);
+
             // Gói Checkout SDK (spec §2.5): NV xác nhận tiền BANK đã về →
             // báo 'paid' về Checkout SDK. Fail-soft trong service (chưa
             // cấu hình endpoint thì chỉ ghi log) — không chặn luồng đơn.
             // OnlinePaymentConfirmer giữ nguyên, chỉ thêm điểm gọi ở đây.
             if ($order->pay_channel === 'BANK' && !empty($order->pay_sdk_order_id)) {
                 app(\App\Services\ZaloPaymentService::class)->updateOrderStatus($order, 'paid');
+            }
+            // Vá khẩn Checkout SDK 21/12/2026: COD mang về trả tại quầy —
+            // nhân viên xác nhận đã thu tiền là kết cục thành công của
+            // giao dịch COD, báo ngay tại đây thay vì chờ hoàn thành đơn
+            // (điểm hoàn thành vẫn gọi, chống trùng trong service).
+            // Đơn giao hàng COD xác nhận trước khi giao thì chưa báo:
+            // kết cục thật nằm ở giao thành công/thất bại.
+            if ($order->pay_channel === 'COD' && !empty($order->pay_sdk_order_id)
+                && $order->order_type !== 'delivery') {
+                app(\App\Services\ZaloPaymentService::class)->updateOrderStatus($order, 'completed');
             }
 
             return response()->json([
@@ -2315,8 +2607,99 @@ class OnlineOrderController extends Controller
                 'data' => $order,
             ]);
         } catch (Exception $e) {
-            return response()->json(['success' => false, 'message' => $this->clientErrorMessage($e)], 400);
+            return $this->clientErrorResponse($e, 400);
         }
+    }
+
+    // Spec delta ca két (2026-12-08) mục 2: đổi phương thức thanh toán
+    // của đơn online tại quầy — chỉ khi đơn CHƯA thu tiền, đổi nhiều lần
+    // được, mỗi lần ghi vết (cũ → mới · người đổi · giờ) vào
+    // payment_method_history để truy lại ở chi tiết đơn Admin. Doanh
+    // thu ca ghi theo phương thức CUỐI lúc xác nhận thu tiền. Cặp đổi
+    // theo loại đơn: lấy tại quán = Trả tại quán ↔ Chuyển khoản · giao
+    // hàng = COD ↔ Chuyển khoản (ĐX-D đã chốt 2026-12-08, khi đơn chưa
+    // giao cho đối tác). Người đổi = nhân viên đang xử lý, không thêm
+    // lá quyền riêng (ĐX-E). Thao tác đổi qua cổng ca như các thao tác
+    // xử lý đơn online khác (mục 2.6).
+    public function changePaymentMethod(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'payment_method' => ['required', \Illuminate\Validation\Rule::in(['pay_at_store', 'transfer', 'cod'])],
+            'surface' => 'nullable|string|in:admin,kds,pos',
+        ]);
+
+        $order = Order::findOrFail($id);
+        $actor = $request->user();
+        if ($actor instanceof \App\Models\Employee
+            && !in_array((int) $order->branch_id, $this->effectiveBranchScope($actor), true)) {
+            return response()->json(['success' => false, 'message' => 'Đơn hàng không thuộc chi nhánh bạn được phân công.'], 403);
+        }
+        if ($deny = \App\Support\ShiftGate::requireOpenShift($request, (int) $order->branch_id)) {
+            return $deny;
+        }
+
+        if ($order->online_channel !== 'zalo') {
+            return response()->json(['success' => false, 'code' => 'not_online_order', 'message' => 'Thao tác đổi phương thức chỉ áp cho đơn online.'], 422);
+        }
+        $isDelivery = $order->order_type === 'delivery';
+        if (in_array($order->status, ['completed', 'cancelled'], true)
+            || ($isDelivery && $order->status === 'shipping')
+            || in_array($order->payment_status, ['paid', 'refunded'], true)) {
+            return response()->json(['success' => false, 'code' => 'order_already_paid', 'message' => 'Đơn đã thu tiền hoặc đã giao đi — không đổi được phương thức thanh toán.'], 422);
+        }
+        if ($order->pay_channel === 'BANK' && !empty($order->pay_sdk_order_id)) {
+            return response()->json(['success' => false, 'code' => 'order_sdk_prepaid', 'message' => 'Đơn đã trả trước qua cổng thanh toán — không đổi được tại quầy.'], 422);
+        }
+        $to = $validated['payment_method'];
+        if ($isDelivery && $to === 'pay_at_store') {
+            return response()->json(['success' => false, 'code' => 'method_not_for_order_type', 'message' => 'Đơn giao hàng không dùng phương thức trả tại quán.'], 422);
+        }
+        if (!$isDelivery && $to === 'cod') {
+            return response()->json(['success' => false, 'code' => 'method_not_for_order_type', 'message' => 'Đơn lấy tại quán không đổi sang COD được.'], 422);
+        }
+        // Vá §OI (TESTER): mô hình dữ kiện thật — COD được lưu bằng CẶP
+        // payment_method='pay_at_store' + pay_channel='COD', KHÔNG có
+        // giá trị 'cod' trong payment_method. Phương thức logic hiện
+        // tại suy từ cặp đã lưu; khi ghi thì ghi đúng cặp của đích và
+        // pay_channel luôn nhất quán với phương thức cuối.
+        $from = $order->pay_channel === 'COD'
+            ? 'cod'
+            : ($order->payment_method === 'cash' ? 'pay_at_store' : (string) $order->payment_method);
+        if (!in_array($from, ['pay_at_store', 'transfer', 'cod'], true)) {
+            return response()->json(['success' => false, 'code' => 'method_not_changeable', 'message' => 'Phương thức hiện tại của đơn không đổi được tại quầy.'], 422);
+        }
+        if ($from === $to) {
+            return response()->json(['success' => true, 'message' => 'Đơn đang dùng đúng phương thức này.', 'data' => $order]);
+        }
+
+        $history = is_array($order->payment_method_history) ? $order->payment_method_history : [];
+        $history[] = [
+            'from' => $from,
+            'to' => $to,
+            'by_name' => $actor instanceof \App\Models\Employee
+                ? ($actor->full_name ?: ('NV#' . $actor->id))
+                : ($actor->name ?? ('Admin#' . $actor->id)),
+            'by_type' => $actor instanceof \App\Models\Employee ? 'employee' : 'user',
+            'at' => now()->toDateTimeString(),
+        ];
+        if ($to === 'cod') {
+            $order->payment_method = 'pay_at_store';
+            $order->pay_channel = 'COD';
+        } elseif ($to === 'transfer') {
+            $order->payment_method = 'transfer';
+            $order->pay_channel = null;
+        } else { // pay_at_store — trả tại quán
+            $order->payment_method = 'pay_at_store';
+            $order->pay_channel = null;
+        }
+        $order->payment_method_history = $history;
+        $order->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã đổi phương thức thanh toán của đơn.',
+            'data' => $order->fresh(),
+        ]);
     }
 
     // Nút hoàn tác xác nhận thanh toán (spec-hoan-tac-xac-nhan, Đại Vương
@@ -2331,7 +2714,7 @@ class OnlineOrderController extends Controller
         $validated = $request->validate([
             'reason' => 'nullable|string|max:500|required_if:reason_code,other', // lý do rỗng → 422 ngay ở API (spec T-03) khi mã other
             'reason_code' => ['required', Rule::in(CancelReasonCodes::ALL)], // N-2 (360 đợt 2): cùng danh mục 6 mã với hủy đơn
-            'surface' => 'nullable|string|in:admin,kds',
+            'surface' => 'nullable|string|in:admin,kds,pos', // POS hợp nhất (2026-11-25): bề mặt /pos-v2 gửi 'pos' — nhật ký hoàn tác ghi đúng bề mặt
         ]);
         $actor = $request->user();
         if ($actor instanceof \App\Models\Employee) {
@@ -2341,6 +2724,12 @@ class OnlineOrderController extends Controller
             }
         }
         $order = Order::findOrFail($id);
+        // Spec ca két mục 2.7.2: hoàn tác xác nhận = thao tác xử lý đơn
+        // online đã thu tiền — bề mặt nhân viên bắt buộc mở ca như các
+        // thao tác xử lý khác.
+        if ($deny = \App\Support\ShiftGate::requireOpenShift($request, (int) $order->branch_id)) {
+            return $deny;
+        }
         // Điều kiện hoàn tác (spec mục 1 + 5): đã qua confirm() (paid +
         // stock_deducted) và đơn chưa kết thúc. Kiểm trước để quyết đường
         // Zalo, kiểm LẠI trong transaction khóa dòng làm chốt idempotent —
@@ -2413,6 +2802,11 @@ class OnlineOrderController extends Controller
                 // nguyên (đơn COD paid ở bước Đang Giao giữ cả status).
                 $order->payment_status = 'pending_payment';
                 $order->paid_at = null;
+                // Đợt 2 (2026-12-12): hoàn tác = doanh thu chưa ghi nhận
+                // nữa — gỡ ca đã gắn để lần xác nhận lại gắn ca đang mở
+                // tại mốc thu mới (attachAtPayment chỉ gắn khi ca trống,
+                // không gỡ thì đơn kẹt ca của lần xác nhận trước).
+                $order->shift_id = null;
                 $order->stock_deducted = false;
                 $order->points_earned = 0;
                 if ($order->pay_channel === 'BANK' && !empty($order->pay_sdk_order_id)) {
@@ -2443,7 +2837,7 @@ class OnlineOrderController extends Controller
                 return $order->load(['items.product', 'customer']);
             });
         } catch (Exception $e) {
-            return response()->json(['success' => false, 'message' => $this->clientErrorMessage($e)], 422);
+            return $this->clientErrorResponse($e, 422);
         }
 
         return response()->json([
@@ -2486,13 +2880,16 @@ class OnlineOrderController extends Controller
             $optionIds[] = $item->product_option_id;
         }
         $optionIds = array_values(array_unique(array_filter($optionIds)));
-        $cost = 0;
+        // Spec độ ngọt nhân % (2026-12-08): gom TỔNG LƯỢNG theo nguyên liệu
+        // trước, nhân % độ ngọt vào tổng, rồi mới tính tiền — khớp
+        // InventoryService::calculateNeeds.
+        $totals = [];
         // Định mức CƠ BẢN của món (không tính dòng định mức theo tùy chọn)
         $recipes = \App\Models\Recipe::where('product_id', $item->product_id)
             ->whereNull('product_option_id')
             ->get();
         foreach ($recipes as $r) {
-            $cost += (float) $r->quantity * ($materialCosts[$r->material_id] ?? 0);
+            $totals[$r->material_id] = ($totals[$r->material_id] ?? 0) + (float) $r->quantity;
         }
         // Định mức của từng tùy chọn đã chọn — phân biệt fixed/per_product
         $modeCache = [];
@@ -2506,14 +2903,28 @@ class OnlineOrderController extends Controller
                 $optionRecipes = \App\Models\Recipe::where('product_id', $item->product_id)
                     ->where('product_option_id', $oid)
                     ->get();
+                // Vá bao bì size (2026-12-08, Phương án A): cộng thêm dòng CHUNG
+                // loại bao bì (kind='packaging') của tùy chọn — khớp 100% với
+                // InventoryService::calculateNeeds. Nhánh fixed không đổi.
+                $optionRecipes = $optionRecipes->concat(
+                    \App\Models\Recipe::whereNull('product_id')
+                        ->where('product_option_id', $oid)
+                        ->where('kind', 'packaging')
+                        ->get()
+                );
             } else {
                 $optionRecipes = \App\Models\Recipe::whereNull('product_id')
                     ->where('product_option_id', $oid)
                     ->get();
             }
             foreach ($optionRecipes as $r) {
-                $cost += (float) $r->quantity * ($materialCosts[$r->material_id] ?? 0);
+                $totals[$r->material_id] = ($totals[$r->material_id] ?? 0) + (float) $r->quantity;
             }
+        }
+        $totals = \App\Services\InventoryService::applySweetness($totals, $optionIds);
+        $cost = 0;
+        foreach ($totals as $mid => $q) {
+            $cost += $q * ($materialCosts[$mid] ?? 0);
         }
         return round($cost, 2);
     }

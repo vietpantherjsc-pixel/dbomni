@@ -393,8 +393,8 @@ function StampWidget() {
       </div>
       <div style={{ fontSize: 12, color: '#9A3412', marginTop: 6 }}>
         {stamps.remaining > 0
-          ? `Còn ${stamps.remaining} tem nữa được tặng quà`
-          : 'Đủ tem đổi quà rồi! Vào ví để nhận.'}
+          ? `Còn ${stamps.remaining} tem nữa được coupon tặng món cố định`
+          : 'Đủ tem rồi! Vào Ví ưu đãi để dùng coupon tặng món cố định.'}
       </div>
     </div>
   );

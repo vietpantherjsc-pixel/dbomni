@@ -43,8 +43,19 @@ class ReconcileSdkPayments extends Command
             }
         }
 
-        $this->info("Đã đối soát {$done}/{$orders->count()} đơn Checkout SDK chờ thanh toán.");
-        Log::info('[ZaloPay] payments:reconcile-sdk hoàn tất', ['scanned' => $orders->count(), 'done' => $done]);
+        // Vá khẩn Checkout SDK 21/12/2026: lượt hai — thử lại báo kết cục
+        // cuối (thành công/thất bại/hoàn tiền) cho đơn SDK đã kết thúc mà
+        // chưa báo thành công về Zalo, để giao dịch không treo "Đang chờ
+        // kết quả" khi điểm gọi lúc kết thúc bị lỗi mạng/Zalo lỗi.
+        $reported = 0;
+        try {
+            $reported = $service->retryUnreportedFinals(50);
+        } catch (\Throwable $e) {
+            Log::warning('[ZaloPay] payments:reconcile-sdk thử lại báo kết cục lỗi', ['msg' => $e->getMessage()]);
+        }
+
+        $this->info("Đã đối soát {$done}/{$orders->count()} đơn Checkout SDK chờ thanh toán; báo bù kết cục cuối {$reported} đơn.");
+        Log::info('[ZaloPay] payments:reconcile-sdk hoàn tất', ['scanned' => $orders->count(), 'done' => $done, 'reported_finals' => $reported]);
         return 0;
     }
 }

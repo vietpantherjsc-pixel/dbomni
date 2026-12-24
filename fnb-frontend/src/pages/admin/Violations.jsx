@@ -57,7 +57,7 @@ export default function Violations() {
     if (!can('staff.violations.view')) return (<AdminLayout><div className="p-8 text-center text-gray-500">Không có quyền xem mục Chấm công.</div></AdminLayout>);
     const editable = can('staff.violations.edit');
     const inp = 'border border-gray-300 rounded px-2 py-1.5 text-[13px] w-full';
-    const btn = 'px-3 py-1.5 rounded text-[13px] font-medium ';
+    const btn = 'px-3 py-1.5 rounded text-[13px] font-medium min-h-[36px] ';
 
     const openAdd = () => setModal({ employee_id: '', violation_type_id: '', points: '', date: '', note: '' });
     const openEdit = (r) => setModal({ id: r.id, employee_id: String(r.employee_id), violation_type_id: String(r.violation_type_id || ''), points: r.points, date: r.date?.slice(0, 10) || '', note: r.note || '' });
@@ -122,19 +122,19 @@ export default function Violations() {
                                         <td className="px-3 py-2.5 font-medium">{r.employee_name}</td>
                                         <td className="px-3 py-2.5">
                                             {r.violation_name}
-                                            <span className={'inline-block ml-2 px-2 py-0.5 rounded-full text-[11px] font-bold ' + catOf(r).badge}>{catOf(r).name}</span>
+                                            <span className={'inline-block ml-2 px-2 py-0.5 rounded-[2px] text-[11px] font-bold ' + catOf(r).badge}>{catOf(r).name}</span>
                                             {r.note && <div className="text-[12px] text-gray-400 mt-0.5">{r.note}</div>}
                                         </td>
                                         <td className="px-3 py-2.5 text-center font-bold text-[#24305E]">{r.points}</td>
                                         <td className="px-3 py-2.5 whitespace-nowrap">{fmtDate(r.date)}</td>
                                         <td className="px-3 py-2.5">
-                                            <span className={'inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ' + (r.source === 'self' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500')}>
+                                            <span className={'inline-block px-2 py-0.5 rounded-[2px] text-[11px] font-bold ' + (r.source === 'self' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500')}>
                                                 {r.source_label || (r.source === 'self' ? 'NV tự báo' : 'Quản lý ghi')}
                                             </span>
                                         </td>
                                         {editable && <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                                            <button onClick={() => openEdit(r)} className="text-[#24305E] text-[12px] mr-3">Sửa</button>
-                                            <button onClick={() => del(r.id)} className="text-red-500 text-[12px]">Xóa</button>
+                                            <button onClick={() => openEdit(r)} className="m-act text-[#24305E] mr-1">Sửa</button>
+                                            <button onClick={() => del(r.id)} className="m-act text-red-500">Xóa</button>
                                         </td>}
                                     </tr>
                                 ))}

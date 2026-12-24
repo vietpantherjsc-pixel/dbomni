@@ -257,9 +257,9 @@ export default function ImportExcelModal({ onClose, onDone }) {
     };
 
     const statusBadge = (st, msg) => {
-        if (st === 'ok') return <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-green-100 text-green-700">✓ Hợp lệ</span>;
-        if (st === 'error') return <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-600 text-white">✕ {msg}</span>;
-        return <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">⚠ {msg}</span>;
+        if (st === 'ok') return <span className="inline-block px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-green-100 text-green-700">✓ Hợp lệ</span>;
+        if (st === 'error') return <span className="inline-block px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-red-600 text-white">✕ {msg}</span>;
+        return <span className="inline-block px-2 py-0.5 rounded-[2px] text-[11px] font-bold bg-amber-100 text-amber-800">⚠ {msg}</span>;
     };
 
     return (
@@ -271,7 +271,7 @@ export default function ImportExcelModal({ onClose, onDone }) {
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-gray-100 shrink-0">
                     <h3 className="font-semibold text-gray-800 text-[15px]">Import đơn hàng từ Excel</h3>
-                    <button onClick={guardClose} className="text-gray-400 hover:text-gray-700 text-2xl leading-none px-2">×</button>
+                    <button onClick={guardClose} className="text-gray-400 hover:text-gray-700 text-2xl leading-none px-2 inline-flex items-center justify-center min-w-[36px] min-h-[36px]">×</button>
                 </div>
 
                 {/* Body */}
@@ -360,7 +360,7 @@ export default function ImportExcelModal({ onClose, onDone }) {
                                                     <td className="px-3 py-2.5 whitespace-nowrap">
                                                         {isSkip ? (
                                                             <button
-                                                                className="px-2.5 py-1.5 text-[12px] border border-gray-300 rounded-lg hover:border-[#24305E]"
+                                                                className="px-2.5 py-1.5 text-[12px] border border-gray-300 rounded-lg hover:border-[#24305E] min-h-[36px]"
                                                                 onClick={() => {
                                                                     setSkipped((p) => { const n = { ...p }; delete n[h.index]; return n; });
                                                                     setMapping((p) => ({ ...p, [h.index]: autoMap(h.name) }));
@@ -370,7 +370,7 @@ export default function ImportExcelModal({ onClose, onDone }) {
                                                             </button>
                                                         ) : (
                                                             <button
-                                                                className="px-2.5 py-1.5 text-[12px] border border-gray-300 rounded-lg hover:border-red-500 hover:text-red-600"
+                                                                className="px-2.5 py-1.5 text-[12px] border border-gray-300 rounded-lg hover:border-red-500 hover:text-red-600 min-h-[36px]"
                                                                 onClick={() => setMap(h.index, '')}
                                                             >
                                                                 ✕ Bỏ cột này
@@ -420,10 +420,10 @@ export default function ImportExcelModal({ onClose, onDone }) {
                     {step === 3 && valid && (
                         <div>
                             <div className="flex flex-wrap gap-2 mb-3">
-                                <span className="px-3 py-1.5 rounded-full border border-[#24305E] text-[#24305E] text-[13px] font-bold">🧾 {valid.summary.total_orders} đơn</span>
-                                <span className="px-3 py-1.5 rounded-full border border-[#24305E] text-[#24305E] text-[13px] font-bold">📄 {valid.summary.total_rows} dòng</span>
-                                <span className="px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 text-[13px] font-bold">⚠ {valid.summary.warnings} cảnh báo</span>
-                                <span className="px-3 py-1.5 rounded-full bg-red-100 text-red-700 text-[13px] font-bold">✕ {valid.summary.errors} lỗi</span>
+                                <span className="px-3 py-1.5 rounded-[2px] border border-[#24305E] text-[#24305E] text-[13px] font-bold">🧾 {valid.summary.total_orders} đơn</span>
+                                <span className="px-3 py-1.5 rounded-[2px] border border-[#24305E] text-[#24305E] text-[13px] font-bold">📄 {valid.summary.total_rows} dòng</span>
+                                <span className="px-3 py-1.5 rounded-[2px] bg-amber-100 text-amber-800 text-[13px] font-bold">⚠ {valid.summary.warnings} cảnh báo</span>
+                                <span className="px-3 py-1.5 rounded-[2px] bg-red-100 text-red-700 text-[13px] font-bold">✕ {valid.summary.errors} lỗi</span>
                             </div>
                             {/* Gói 55 p11ah (2026-10-14): preview dữ liệu tự động tạo — kênh mới + PTTT mới */}
                             {(valid.new_channels || []).length > 0 && (
@@ -433,7 +433,7 @@ export default function ImportExcelModal({ onClose, onDone }) {
                                         {valid.new_channels.map((c, i) => {
                                             const nm = typeof c === 'string' ? c : (c.name || c.code || '');
                                             return (
-                                                <span key={i} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-[#F5A623] text-[13px] text-gray-800">
+                                                <span key={i} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-amber-50 border border-[#F5A623] text-[13px] text-gray-800">
                                                     <b>{nm}</b>
                                                     <span className="text-[12px] text-gray-500">· phí sàn 25% (đã gồm VAT)</span>
                                                 </span>
@@ -449,7 +449,7 @@ export default function ImportExcelModal({ onClose, onDone }) {
                                         {valid.new_payment_methods.map((m, i) => {
                                             const nm = typeof m === 'string' ? m : (m.name || '');
                                             return (
-                                                <span key={i} className="inline-flex items-center px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-[13px] text-gray-800">{nm}</span>
+                                                <span key={i} className="inline-flex items-center px-3 py-1.5 rounded-[2px] bg-blue-50 border border-blue-200 text-[13px] text-gray-800">{nm}</span>
                                             );
                                         })}
                                     </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 
 // S5(3): 401 trong các luồng nạp → hiện câu chuẩn hết phiên qua alert, có
 // khóa chống dội 30s để nhiều catch cùng chết phiên không xếp hàng alert.
@@ -140,7 +141,7 @@ const BranchManager = () => {
                                         : <span className="text-gray-400 text-xs">Đã tắt</span>}
                                 </td>
                                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                                    <button onClick={() => startEdit(b)} className="text-xs font-semibold mr-2 text-[#24305E] hover:underline">Sửa</button>
+                                    <button onClick={() => startEdit(b)} className="m-act mr-2 text-[#24305E] hover:underline">Sửa</button>
                                     <button onClick={() => toggleActive(b)}
                                         className={'text-xs font-semibold hover:underline ' + (b.is_active ? 'text-red-600' : 'text-emerald-600')}>
                                         {b.is_active ? 'Tắt' : 'Bật'}
@@ -236,22 +237,94 @@ const BranchManager = () => {
 
 // Gói 7p (2026-10-05): Trang Thiết lập — Đại Vương tự pick màu chủ đạo giao diện.
 // Fix runtime zip tổng (mục 9): card Thiết lập dạng thu gọn — mặc định đóng,
+// Spec độ ngọt nhân % (2026-12-08): thẻ ánh xạ 2 nguyên liệu bị nhân % theo
+// mức độ ngọt. Engine đọc 2 khóa này theo ID nguyên liệu (không theo tên) —
+// đổi nguyên liệu đường/sữa trong tương lai thì đổi ở đây, không sửa code.
+const SweetnessMappingCard = () => {
+    const [materials, setMaterials] = useState([]);
+    const [sugarId, setSugarId] = useState('');
+    const [milkId, setMilkId] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [msg, setMsg] = useState('');
+    useEffect(() => {
+        (async () => {
+            try {
+                const [s, m] = await Promise.all([axios.get(API + '/settings'), axios.get(API + '/materials')]);
+                setSugarId(s.data?.sweetness_sugar_material_id || '');
+                setMilkId(s.data?.sweetness_condensed_milk_material_id || '');
+                setMaterials(m.data?.data || m.data || []);
+            } catch (e) { /* thẻ vẫn hiện, danh sách trống */ }
+        })();
+    }, []);
+    const save = async () => {
+        setSaving(true); setMsg('');
+        try {
+            await axios.post(API + '/settings', { settings: {
+                sweetness_sugar_material_id: String(sugarId || ''),
+                sweetness_condensed_milk_material_id: String(milkId || ''),
+            } });
+            setMsg('Đã lưu ánh xạ nguyên liệu độ ngọt.');
+        } catch (e) { setMsg('Lưu thất bại, thử lại.'); }
+        finally { setSaving(false); }
+    };
+    return (
+        <CollapsibleCard title="Độ ngọt — ánh xạ nguyên liệu" perm="settings.general.view">
+            <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
+                Khi khách chọn mức độ ngọt, engine nhân % của mức đó vào tổng lượng 2 nguyên liệu này trong ly.
+                Chọn đúng nguyên liệu Đường Nước và Sữa Đặc đang dùng trong định mức.
+            </p>
+            <div className="space-y-4 max-w-md">
+                <div>
+                    <label className="m-label">Nguyên liệu Đường (áp % Đường Nước)</label>
+                    <select className="m-input" value={sugarId} onChange={(e) => setSugarId(e.target.value)}>
+                        <option value="">— Chưa chọn (không nhân %) —</option>
+                        {materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}
+                    </select>
+                </div>
+                <div>
+                    <label className="m-label">Nguyên liệu Sữa Đặc (áp % Sữa Đặc)</label>
+                    <select className="m-input" value={milkId} onChange={(e) => setMilkId(e.target.value)}>
+                        <option value="">— Chưa chọn (không nhân %) —</option>
+                        {materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}
+                    </select>
+                </div>
+            </div>
+            <div className="flex items-center gap-3 mt-5">
+                <button onClick={save} disabled={saving} className="m-btn m-btn-primary" style={saving ? { opacity: 0.5 } : {}}>
+                    {saving ? 'Đang lưu...' : 'Lưu ánh xạ độ ngọt'}
+                </button>
+                {msg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(msg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{msg}</span>}
+            </div>
+        </CollapsibleCard>
+    );
+};
+
 // bấm tiêu đề mới xổ nội dung. Trạng thái giữ trong từng card khi còn ở trang.
 // Cây phân quyền §2.11: thẻ ẩn hẳn khi tài khoản không có lá view của mục
 // settings tương ứng (Owner thấy hết; Chủ Chi Nhánh không có lá settings nào
 // nên trang Thiết lập trống với thông báo ở dưới).
-const CollapsibleCard = ({ title, first = false, dirty = false, onTouch = null, perm = null, children }) => {
+// Bố cục 2 cột thẻ hẹp (phán 2026-12-19): thẻ cấu hình hẹp xếp lưới 2 cột
+// desktop; thẻ rộng/bảng (wide) giữ toàn bề ngang. Chỉ đổi bố cục.
+const CollapsibleCard = ({ title, first = false, dirty = false, onTouch = null, perm = null, anchorId = null, autoOpen = false, autoScroll = true, wide = false, children }) => {
     const { can } = useAuth();
     const [open, setOpen] = useState(false);
+    const cardRef = useRef(null);
+    // Phân bổ Thiết lập vào menu (2026-11-26): mở qua mỏ neo -> thẻ mở sẵn + cuộn tới
+    useEffect(() => {
+        if (!autoOpen) return;
+        setOpen(true);
+        const t = setTimeout(() => { if (autoScroll && cardRef.current) cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+        return () => clearTimeout(t);
+    }, [autoOpen, autoScroll]);
     if (perm && !can(perm)) return null;
     return (
-        <div className={first ? 'm-card p-6' : 'm-card p-6 mt-4'}>
+        <div ref={cardRef} id={anchorId || undefined} style={anchorId ? { scrollMarginTop: 72 } : undefined} className={'m-card p-6 min-w-0' + (wide ? ' xl:col-span-2' : '')}>
             <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
                 className="w-full flex items-center justify-between gap-3 text-left cursor-pointer">
                 <h2 className="text-[16px] font-bold text-[var(--m-ink)]">
                     {title}
                     {/* Audit UX 2026-10-21 (hạng 7): chỉ báo thẻ có thay đổi chưa lưu */}
-                    {dirty && <span className="ml-2 align-middle text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: '#FEF3C7', color: '#92400E' }}>● Chưa lưu</span>}
+                    {dirty && <span className="ml-2 align-middle text-[11px] font-bold px-2 py-0.5 rounded-[2px]" style={{ background: '#FEF3C7', color: '#92400E' }}>● Chưa lưu</span>}
                 </h2>
                 <span className="text-[20px] leading-none shrink-0" style={{ color: 'var(--m-ink-faint)' }}>{open ? '▾' : '▸'}</span>
             </button>
@@ -260,8 +333,28 @@ const CollapsibleCard = ({ title, first = false, dirty = false, onTouch = null, 
     );
 };
 
-const Settings = () => {
+// Tách 10 mục Thiết lập thành trang riêng (2026-12-16): route nghiệp vụ truyền
+// section=<anchor>, trang chỉ hiện thẻ của mục đó + tiêu đề đúng tên mục.
+const SECTION_TITLES = {
+    'phuong-thuc-thanh-toan': 'Phương thức thanh toán',
+    'mau-in': 'Mẫu in Bill & Tem',
+    'don-vi-tinh': 'Đơn vị tính',
+    'cau-hinh-kho': 'Cấu hình kho',
+    'thue-va-gia': 'Thuế & giá',
+    'giao-hang': 'Giao hàng & phí ship',
+    'thanh-toan-zalo': 'Thanh toán Zalo Mini App',
+    'chinh-sach-mini-app': 'Chính sách — Điều khoản Mini App',
+    'chinh-sach-khuyen-mai': 'Chính sách khuyến mại',
+    'qr-nhan-vien': 'QR Nhân viên',
+};
+
+const Settings = ({ section = null }) => {
     const { can } = useAuth();
+    const { hash } = useLocation();
+    const activeAnchor = section || (hash ? hash.slice(1) : '');
+    // Phân bổ Thiết lập vào menu (2026-11-26): thẻ đã dời chỉ render khi mở đúng mỏ neo
+    // của nó; không mỏ neo / mỏ neo lạ -> chỉ còn các thẻ mặc định ở lại trang.
+    const showMoved = (a) => activeAnchor === a;
     // Cây phân quyền §2.11: trang trống hẳn khi không có lá view settings nào.
     const canSeeAny = ['settings.general.view', 'settings.online.view', 'settings.payments.view', 'settings.sapo.view', 'settings.secrets.view'].some((p) => can(p));
     // Audit UX 2026-10-21 (hạng 7): theo dõi thẻ nào có thay đổi chưa lưu + chặn rời trang
@@ -284,7 +377,8 @@ const Settings = () => {
             const a = e.target.closest && e.target.closest('a[href]');
             if (!a) return;
             const url = new URL(a.href, window.location.origin);
-            if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+            if (url.origin !== window.location.origin) return;
+            if (url.pathname === window.location.pathname && (!url.hash || url.hash === window.location.hash)) return;
             if (!window.confirm('Trang Thiết lập còn thay đổi chưa lưu. Rời trang sẽ mất các thay đổi này. Vẫn rời trang?')) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -383,6 +477,7 @@ const Settings = () => {
     const [adjustThreshold, setAdjustThreshold] = useState('500000');
     const [priceIncAlert, setPriceIncAlert] = useState('10');
     const [stocktakeDiffThreshold, setStocktakeDiffThreshold] = useState('200000');
+    const [allowNegStock, setAllowNegStock] = useState(true); // Bán âm kho, mặc định bật (2026-12-21)
     const [savingInv, setSavingInv] = useState(false);
     const [invMsg, setInvMsg] = useState('');
     const [savingPromo, setSavingPromo] = useState(false);
@@ -458,6 +553,7 @@ const Settings = () => {
                     if (res.data.inventory_adjust_threshold !== undefined && res.data.inventory_adjust_threshold !== '') setAdjustThreshold(String(res.data.inventory_adjust_threshold));
                     if (res.data.price_increase_alert_pct !== undefined && res.data.price_increase_alert_pct !== '') setPriceIncAlert(String(res.data.price_increase_alert_pct));
                     if (res.data.stocktake_diff_threshold !== undefined && res.data.stocktake_diff_threshold !== '') setStocktakeDiffThreshold(String(res.data.stocktake_diff_threshold));
+                    if (res.data.allow_negative_stock !== undefined) setAllowNegStock(String(res.data.allow_negative_stock) !== '0');
                     // Gói 55 p11ab: quy tắc sinh mã
                     setCodeRules((prev) => {
                         const next = { ...prev };
@@ -525,16 +621,19 @@ const Settings = () => {
 
     return (
         <AdminLayout>
-            <div className="p-6 max-w-[900px] mx-auto">
-                <h1 className="text-[22px] font-bold text-[var(--m-ink)] mb-1">Thiết lập</h1>
-                <p className="text-sm mb-6" style={{ color: 'var(--m-ink-soft)' }}>Cấu hình chung của hệ thống</p>
+            <div className={`p-6 mx-auto ${section && section !== 'cau-hinh-kho' ? 'max-w-[900px]' : 'max-w-[1440px]'}`}>
+                <h1 className="text-[22px] font-bold text-[var(--m-ink)] mb-1">{section ? (SECTION_TITLES[section] || 'Thiết lập') : 'Thiết lập'}</h1>
+                {!section && <p className="text-sm mb-6" style={{ color: 'var(--m-ink-soft)' }}>Cấu hình chung của hệ thống</p>}
+                {section && <div className="mb-6" />}
                 {anyDirty && (
                     <div className="mb-4 px-4 py-2.5 rounded-lg text-sm font-medium" style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FDE68A' }}>
                         ⚠ Có thay đổi chưa lưu (thẻ đánh dấu "● Chưa lưu"). Hãy bấm Lưu ở từng thẻ trước khi rời trang.
                     </div>
                 )}
 
-                <CollapsibleCard title="Màu chủ đạo giao diện" perm="settings.general.view" first dirty={!!dirtyMap.theme} onTouch={() => markDirty('theme')}>
+                {/* Trang section 1 thẻ duy nhất: giữ 1 cột căn giữa cân đối, không trống một bên; Thiết lập gốc + Cấu hình kho (2 thẻ) xếp 2 cột */}
+                <div className={`grid grid-cols-1 gap-4 items-start ${!section || section === 'cau-hinh-kho' ? 'xl:grid-cols-2' : ''}`}>
+                {!section && (<CollapsibleCard title="Màu chủ đạo giao diện" perm="settings.general.view" first dirty={!!dirtyMap.theme} onTouch={() => markDirty('theme')}>
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Chọn màu Đại Vương thích — áp dụng ngay cho sidebar, nút bấm, biểu đồ trên web admin, POS và Zalo Mini App.
                     </p>
@@ -589,10 +688,10 @@ const Settings = () => {
                         </button>
                         {msg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(msg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{msg}</span>}
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Logo thương hiệu (2026-10-21): áp ngay khi tải lên như cover — không dirty badge */}
-                <CollapsibleCard title="Logo thương hiệu" perm="settings.general.view">
+                {!section && (<CollapsibleCard title="Logo thương hiệu" perm="settings.general.view">
                     <p className="text-sm mb-4" style={{ color: 'var(--m-ink-soft)' }}>
                         Logo hiện ở đỉnh sidebar Admin thay cho chữ "DBOmni POS". Ảnh jpg/png/webp ≤ 1MB, giữ nguyên tỷ lệ gốc (không cắt xén), hiển thị cao tối đa 40px trong thanh sidebar.
                     </p>
@@ -625,10 +724,10 @@ const Settings = () => {
                         </div>
                     </div>
                     {logoMsg && <div className="text-sm mt-3" style={{ color: (/thất bại|lỗi|chỉ nhận|tối đa/i.test(logoMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{logoMsg}</div>}
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 47: Font chữ */}
-                <CollapsibleCard title="Font chữ giao diện" perm="settings.general.view" dirty={!!dirtyMap.font} onTouch={() => markDirty('font')}>
+                {!section && (<CollapsibleCard title="Font chữ giao diện" perm="settings.general.view" dirty={!!dirtyMap.font} onTouch={() => markDirty('font')}>
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Tất cả font đều hỗ trợ đầy đủ tiếng Việt. Bấm để xem trước ngay trên toàn trang.
                     </p>
@@ -654,21 +753,21 @@ const Settings = () => {
                         </button>
                         {fontMsg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(fontMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{fontMsg}</span>}
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Spec P4: Kho + Nhân sự + Báo cáo */}
-                <CollapsibleCard title="Kho &amp; Nhân sự" perm="settings.general.view" dirty={!!dirtyMap.p4} onTouch={() => markDirty('p4')}>
+                {showMoved('cau-hinh-kho') && (<CollapsibleCard title="Kho &amp; Nhân sự" perm="settings.general.view" dirty={!!dirtyMap.p4} onTouch={() => markDirty('p4')} autoOpen anchorId="cau-hinh-kho">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Ngưỡng cảnh báo BTP, giờ grace chấm công, trạng thái phiếu chi khi chốt lương, ngưỡng vượt giờ.
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
                         <div>
                             <label className="text-sm font-medium" style={{ color: 'var(--m-ink)' }}>BTP báo hết khi dưới (khẩu phần)</label>
-                            <input type="number" min="1" value={p4s.btp_low_portion_threshold} onChange={(e) => setP4s({ ...p4s, btp_low_portion_threshold: e.target.value })} className="m-input mt-1" />
+                            <input type="number" min="1" value={p4s.btp_low_portion_threshold} onChange={(e) => setP4s({ ...p4s, btp_low_portion_threshold: e.target.value })} className="m-input mt-1 max-w-[200px]" />
                         </div>
                         <div>
                             <label className="text-sm font-medium" style={{ color: 'var(--m-ink)' }}>Chấm công trễ (phút grace)</label>
-                            <input type="number" min="0" max="60" value={p4s.attendance_grace_minutes} onChange={(e) => setP4s({ ...p4s, attendance_grace_minutes: e.target.value })} className="m-input mt-1" />
+                            <input type="number" min="0" max="60" value={p4s.attendance_grace_minutes} onChange={(e) => setP4s({ ...p4s, attendance_grace_minutes: e.target.value })} className="m-input mt-1 max-w-[200px]" />
                         </div>
                         <div>
                             <label className="text-sm font-medium" style={{ color: 'var(--m-ink)' }}>Phiếu chi khi chốt lương</label>
@@ -679,7 +778,7 @@ const Settings = () => {
                         </div>
                         <div>
                             <label className="text-sm font-medium" style={{ color: 'var(--m-ink)' }}>Cảnh báo vượt giờ (giờ/tháng)</label>
-                            <input type="number" min="1" value={p4s.hr_over_hours_threshold} onChange={(e) => setP4s({ ...p4s, hr_over_hours_threshold: e.target.value })} className="m-input mt-1" />
+                            <input type="number" min="1" value={p4s.hr_over_hours_threshold} onChange={(e) => setP4s({ ...p4s, hr_over_hours_threshold: e.target.value })} className="m-input mt-1 max-w-[200px]" />
                         </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -698,10 +797,10 @@ const Settings = () => {
                         }} className="m-btn m-btn-primary">Lưu</button>
                         {p4msg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(p4msg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{p4msg}</span>}
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 55 p11af (P0-13/P0-14): Chính sách khuyến mại */}
-                <CollapsibleCard title="Chính sách khuyến mại" perm="settings.general.view" dirty={!!dirtyMap.promo} onTouch={() => markDirty('promo')}>
+                {showMoved('chinh-sach-khuyen-mai') && (<CollapsibleCard title="Chính sách khuyến mại" perm="settings.general.view" dirty={!!dirtyMap.promo} onTouch={() => markDirty('promo')} autoOpen anchorId="chinh-sach-khuyen-mai">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Mỗi đơn chỉ áp 1 khuyến mại cao nhất. Việc cộng dồn KM + coupon do từng
                         chương trình tự bật: mục "Cho phép cộng dồn với coupon" trong form Khuyến mại
@@ -741,10 +840,10 @@ const Settings = () => {
                             {promoMsg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(promoMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{promoMsg}</span>}
                         </div>
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 55 p11ag: Ngưỡng kiểm soát kho & nhập hàng (chống thất thoát) */}
-                <CollapsibleCard title="Kiểm soát kho & nhập hàng" perm="settings.general.view" dirty={!!dirtyMap.inv} onTouch={() => markDirty('inv')}>
+                {showMoved('cau-hinh-kho') && (<CollapsibleCard title="Kiểm soát kho & nhập hàng" perm="settings.general.view" dirty={!!dirtyMap.inv} onTouch={() => markDirty('inv')} autoOpen autoScroll={false}>
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Các ngưỡng cảnh báo/chặn tự động để chống thất thoát kho và giá nhập bất thường.
                     </p>
@@ -771,6 +870,13 @@ const Settings = () => {
                             <span className="text-sm" style={{ color: 'var(--m-ink-soft)' }}>đ — tổng giá trị chênh vượt ngưỡng thì tự sinh đề xuất chờ duyệt</span>
                         </div>
                         <div className="flex items-center gap-3">
+                            <label className="flex items-center gap-2 cursor-pointer" style={{ minHeight: 44 }}>
+                                <input type="checkbox" checked={allowNegStock} onChange={(e) => setAllowNegStock(e.target.checked)} className="w-5 h-5" />
+                                <span className="text-sm font-medium" style={{ color: 'var(--m-ink)' }}>Cho phép bán âm kho</span>
+                            </label>
+                            <span className="text-sm" style={{ color: 'var(--m-ink-soft)' }}>Bật: bán được khi tồn 0/thiếu, tồn ghi âm đúng số. Tắt: chặn bán khi không đủ tồn.</span>
+                        </div>
+                        <div className="flex items-center gap-3">
                             <button onClick={async () => {
                                 setSavingInv(true); setInvMsg('');
                                 try {
@@ -778,6 +884,7 @@ const Settings = () => {
                                         inventory_adjust_threshold: adjustThreshold,
                                         price_increase_alert_pct: priceIncAlert,
                                         stocktake_diff_threshold: stocktakeDiffThreshold,
+                                        allow_negative_stock: allowNegStock ? '1' : '0',
                                     } });
                                     setInvMsg('Đã lưu.');
                                     clearDirty('inv');
@@ -789,10 +896,10 @@ const Settings = () => {
                             {invMsg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(invMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{invMsg}</span>}
                         </div>
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 8a: Thuế & giá */}
-                <CollapsibleCard title="Thuế & giá" perm="settings.general.view" dirty={!!dirtyMap.tax} onTouch={() => markDirty('tax')}>
+                {showMoved('thue-va-gia') && (<CollapsibleCard title="Thuế & giá" perm="settings.general.view" dirty={!!dirtyMap.tax} onTouch={() => markDirty('tax')} autoOpen anchorId="thue-va-gia">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Cấu hình chung về thuế GTGT. Món nào có thuế suất riêng thì đặt tại form Mặt hàng (tab Thuế).
                     </p>
@@ -824,10 +931,13 @@ const Settings = () => {
                         </button>
                         {taxMsg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(taxMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{taxMsg}</span>}
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
+
+                {/* Spec độ ngọt nhân % (2026-12-08): ánh xạ nguyên liệu Đường/Sữa Đặc */}
+                {!section && (<SweetnessMappingCard />)}
 
                 {/* Gói 8f: Số thập phân */}
-                <CollapsibleCard title="Số thập phân" perm="settings.general.view" dirty={!!dirtyMap.dec} onTouch={() => markDirty('dec')}>
+                {!section && (<CollapsibleCard title="Số thập phân" perm="settings.general.view" dirty={!!dirtyMap.dec} onTouch={() => markDirty('dec')}>
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Tùy chỉnh số chữ số thập phân hiển thị cho từng loại số liệu (0–4).
                     </p>
@@ -870,10 +980,10 @@ const Settings = () => {
                         </button>
                         {decMsg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(decMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{decMsg}</span>}
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 55 p11ab: Quy tắc sinh mã */}
-                <CollapsibleCard title="Quy tắc sinh mã" perm="settings.general.view" dirty={!!dirtyMap.code} onTouch={() => markDirty('code')}>
+                {!section && (<CollapsibleCard title="Quy tắc sinh mã" perm="settings.general.view" dirty={!!dirtyMap.code} onTouch={() => markDirty('code')}>
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Cấu hình tiền tố và số chữ số cho từng loại mã. Áp dụng cho mã mới sinh ra sau khi lưu.
                         Mã mới nối liền, không dấu gạch (VD: PN202610210001).
@@ -950,88 +1060,89 @@ const Settings = () => {
                         </button>
                         {codeMsg && <span className="text-sm" style={{ color: (/thất bại|lỗi/i.test(codeMsg)) ? 'var(--m-danger)' : 'var(--m-success)' }}>{codeMsg}</span>}
                     </div>
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 22: Quản lý chi nhánh */}
-                <CollapsibleCard title="Chi nhánh" perm="branches.list.view">
+                {!section && (<CollapsibleCard wide title="Chi nhánh" perm="branches.list.view">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Thêm/sửa/bật-tắt chi nhánh. Tọa độ dùng để tính phí ship cho đơn Zalo Mini App.
                     </p>
                     <BranchManager />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 52: Phương thức thanh toán */}
-                <CollapsibleCard title="Phương thức thanh toán" perm="settings.payments.view">
+                {showMoved('phuong-thuc-thanh-toan') && (<CollapsibleCard wide title="Phương thức thanh toán" perm="settings.payments.view" autoOpen anchorId="phuong-thuc-thanh-toan">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Thêm/sửa/xóa phương thức. Bấm chip POS/Zalo để bật/tắt theo kênh bán.
                     </p>
                     <PaymentMethodManager />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 55: Tên thay thế món (alias) */}
-                <CollapsibleCard title="Tên thay thế món" perm="products.list.view">
+                {showMoved('ten-thay-the-mon') && (<CollapsibleCard wide title="Tên thay thế món" perm="products.list.view" autoOpen anchorId="ten-thay-the-mon">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Map tên món cũ (từ file Excel/app khác) về món hiện tại để import đúng.
                     </p>
                     <ProductAliasManager />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 52: Đơn vị tính */}
-                <CollapsibleCard title="Đơn vị tính" perm="settings.general.view">
+                {showMoved('don-vi-tinh') && (<CollapsibleCard wide title="Đơn vị tính" perm="settings.general.view" autoOpen anchorId="don-vi-tinh">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Dùng chung toàn hệ thống — chọn trong các chức năng nhập liệu.
                     </p>
                     <UnitManager />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 52: Mẫu in — 🟠5 Audit 2026-10-21: vào theo dõi chưa lưu như 8 thẻ native */}
-                <CollapsibleCard title="Mẫu in Bill & Tem" perm="settings.general.view" dirty={!!dirtyMap.print}>
+                {showMoved('mau-in') && (<CollapsibleCard wide title="Mẫu in Bill & Tem" perm="settings.general.view" dirty={!!dirtyMap.print} autoOpen anchorId="mau-in">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Bật/tắt từng dòng và sửa nội dung. Bill khổ K80, tem 50×30.
                     </p>
                     <PrintTemplateSettings onDirty={() => markDirty('print')} onSaved={() => clearDirty('print')} />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Spec cài đặt danh sách (2026-10-21): Quản lý Quỹ + Chi phí trả trước đã
                     chuyển thành trang riêng trong menu Thu chi (/admin/accounts, /admin/prepaid-expenses) */}
 
                 {/* Gói 59: QR Nhân viên */}
-                <CollapsibleCard title="QR Nhân viên" perm="settings.secrets.view">
+                {showMoved('qr-nhan-vien') && (<CollapsibleCard title="QR Nhân viên" perm="settings.secrets.view" autoOpen anchorId="qr-nhan-vien">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Mã QR mở trang hub nhân viên (/nhan-vien). In và dán tại quầy để nhân viên quét.
                     </p>
                     <StaffHubQr />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói 60: Giao hàng AhaMove / Lalamove — 🟠5: vào theo dõi chưa lưu */}
-                <CollapsibleCard title="Giao hàng" perm="settings.online.view" dirty={!!dirtyMap.delivery}>
+                {showMoved('giao-hang') && (<CollapsibleCard title="Giao hàng" perm="settings.online.view" dirty={!!dirtyMap.delivery} autoOpen anchorId="giao-hang">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         AhaMove (chính) / Lalamove (dự phòng). API key cấu hình trong file .env của backend.
                     </p>
                     <DeliverySettings onDirty={() => markDirty('delivery')} onSaved={() => clearDirty('delivery')} />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* SPEC-01: Thanh toán Zalo Mini App — 🟠5: vào theo dõi chưa lưu */}
-                <CollapsibleCard title="Thanh toán Zalo Mini App" perm="settings.payments.view" dirty={!!dirtyMap.zalopay}>
+                {showMoved('thanh-toan-zalo') && (<CollapsibleCard title="Thanh toán Zalo Mini App" perm="settings.payments.view" dirty={!!dirtyMap.zalopay} autoOpen anchorId="thanh-toan-zalo">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Chuyển khoản (BANK) / Trả tại quán (COD) qua Checkout SDK. 0đ phí giao dịch.
                     </p>
                     <ZaloPaymentSettings onDirty={() => markDirty('zalopay')} onSaved={() => clearDirty('zalopay')} />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Gói chính sách Mini App vào Cài đặt Admin: thẻ NGAY SAU thẻ thanh toán Zalo (cụm Mini App) */}
-                <CollapsibleCard title="Chính sách — Điều khoản Mini App" perm="settings.online.view" dirty={!!dirtyMap.privacy}>
+                {showMoved('chinh-sach-mini-app') && (<CollapsibleCard wide title="Chính sách — Điều khoản Mini App" perm="settings.online.view" dirty={!!dirtyMap.privacy} autoOpen anchorId="chinh-sach-mini-app">
                     <PrivacyPolicySettings onDirty={() => markDirty('privacy')} onSaved={() => clearDirty('privacy')} />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
 
                 {/* Spec danh mục dùng chung: 13 tab */}
-                <CollapsibleCard title="Danh mục dùng chung" perm="settings.general.view">
+                {!section && (<CollapsibleCard wide title="Danh mục dùng chung" perm="settings.general.view">
                     <p className="text-sm mb-5" style={{ color: 'var(--m-ink-soft)' }}>
                         Các danh sách nghiệp vụ dùng chung toàn hệ thống (loại thanh toán, loại đơn, loại KM...).
                         Tắt 1 giá trị thì các dropdown tương ứng sẽ không hiện nó nữa.
                     </p>
                     <SharedCategoryManager />
-                </CollapsibleCard>
+                </CollapsibleCard>)}
+                </div>
             </div>
         </AdminLayout>
     );

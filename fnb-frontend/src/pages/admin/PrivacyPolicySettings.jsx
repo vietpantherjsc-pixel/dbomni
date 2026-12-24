@@ -4,8 +4,9 @@ import { API } from '../../utils/api';
 import { confirmInApp } from '../../utils/confirmInApp';
 
 // Gói chính sách Mini App vào Cài đặt Admin (spec đã chốt 2026-11-05):
-// thẻ sửa nội dung "Chính sách — Điều khoản Mini App" — ĐÚNG 5 mục riêng
-// biệt (tiêu đề + nội dung từng mục), lưu qua đường RIÊNG
+// thẻ sửa nội dung "Chính sách — Điều khoản Mini App" — Đợt 3 NĐ13 nới
+// thành ÍT NHẤT 5 mục (bản chuẩn 6 mục, thêm được mục, không bớt dưới 5),
+// lưu qua đường RIÊNG
 // POST /settings/privacy-policy (đường lưu chung chặn 255 ký tự).
 // Chưa từng sửa → server trả bản mặc định + is_default; khôi phục mặc
 // định = POST /settings/privacy-policy/reset (xóa khóa phía server).
@@ -16,6 +17,7 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
     const [sections, setSections] = useState([]);
     const [isDefault, setIsDefault] = useState(true);
     const [updatedText, setUpdatedText] = useState('');
+    const [version, setVersion] = useState('');
     const [loading, setLoading] = useState(true);
     const [loadErr, setLoadErr] = useState(false); // lỗi tải -> khóa Lưu, tránh ghi đè nội dung thật
     const [saving, setSaving] = useState(false);
@@ -27,6 +29,7 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
         setSections(d.sections.map((s) => ({ title: s.title ?? '', content: s.content ?? '' })));
         setIsDefault(!!d.is_default);
         setUpdatedText(d.updated_text ?? '');
+        setVersion(d.version ?? '');
     };
 
     useEffect(() => {
@@ -45,8 +48,12 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
     };
 
     const save = async () => {
+        if (sections.length < 5) {
+            alert('Chưa lưu được: chính sách cần ít nhất 5 mục.');
+            return;
+        }
         if (sections.some((s) => !s.title.trim() || !s.content.trim())) {
-            alert('Chưa lưu được: cả 5 mục đều cần tiêu đề và nội dung, không được để trống.');
+            alert('Chưa lưu được: mọi mục đều cần tiêu đề và nội dung, không được để trống.');
             return;
         }
         setSaving(true);
@@ -85,7 +92,7 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
         <div className="space-y-4">
             <p className="text-sm" style={{ color: 'var(--m-ink-soft)' }}>
                 Nội dung popup "Chính sách — Điều khoản" khách thấy trong Mini App (trang Tài khoản + Minigame).
-                Đúng 5 mục theo cấu trúc Zalo kiểm duyệt yêu cầu — sửa tiêu đề và nội dung từng mục, không thêm/bớt mục.
+                Ít nhất 5 mục (bản chuẩn hiện tại 6 mục gồm mục chia sẻ bên thứ ba) — sửa tiêu đề và nội dung từng mục, thêm được mục mới, không bớt dưới 5 mục.{version ? ` Phiên bản hiện tại: ${version}.` : ''}
                 Nội dung là văn bản thuần (không chèn HTML), xuống dòng được giữ khi hiển thị.
             </p>
             {isDefault && (
@@ -96,7 +103,15 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
 
             {sections.map((s, i) => (
                 <div key={i} className="border rounded-lg p-4" style={{ borderColor: 'var(--m-line)' }}>
-                    <div className="font-bold text-[14px] mb-3">Mục {i + 1}</div>
+                    <div className="flex items-center justify-between mb-3">
+                        <div className="font-bold text-[14px]">Mục {i + 1}</div>
+                        {sections.length > 5 && (
+                            <button type="button" className="min-h-[36px] px-3 text-[12.5px] font-medium text-red-600 rounded-[2px]"
+                                onClick={() => { onDirty?.(); setSections((prev) => prev.filter((_, j) => j !== i)); }}>
+                                Xóa mục này
+                            </button>
+                        )}
+                    </div>
                     <div>
                         <label className="text-[12.5px] font-medium" style={{ color: 'var(--m-ink-soft)' }}>
                             Tiêu đề <span style={{ color: 'var(--m-ink-faint)' }}>({s.title.length}/{TITLE_MAX} ký tự)</span>
@@ -113,6 +128,12 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
                     </div>
                 </div>
             ))}
+
+            <button type="button" className="min-h-[40px] px-4 py-2 rounded-[2px] font-bold text-[13.5px]"
+                style={{ border: '1px solid var(--m-line)', color: '#24305E' }}
+                onClick={() => { onDirty?.(); setSections((prev) => [...prev, { title: '', content: '' }]); }}>
+                + Thêm mục
+            </button>
 
             <div className="flex flex-wrap items-center gap-3">
                 <button type="button" onClick={save} disabled={saving}
@@ -136,10 +157,10 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
                 <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
                     onClick={() => setPreview(false)}>
                     <div onClick={(e) => e.stopPropagation()}
-                        style={{ background: '#fff', borderRadius: 16, width: 380, maxWidth: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '16px 20px 24px' }}>
+                        style={{ background: '#fff', borderRadius: 2, width: 380, maxWidth: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '16px 20px 24px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                             <div style={{ fontWeight: 800, fontSize: 16, color: '#24305E' }}>Chính sách — Điều khoản Mini App Daybreak Đặt món</div>
-                            <button type="button" onClick={() => setPreview(false)} style={{ border: 'none', background: '#f3f4f6', borderRadius: 20, width: 32, height: 32, fontSize: 16, cursor: 'pointer' }}>✕</button>
+                            <button type="button" onClick={() => setPreview(false)} style={{ border: 'none', background: '#f3f4f6', borderRadius: 2, width: 32, height: 32, fontSize: 16, cursor: 'pointer' }}>✕</button>
                         </div>
                         <div style={{ fontSize: 13.5, lineHeight: 1.65, color: '#333' }}>
                             {sections.map((s, i) => (
@@ -148,7 +169,7 @@ export default function PrivacyPolicySettings({ onDirty, onSaved } = {}) {
                                     <p style={{ margin: '0 0 12px', whiteSpace: 'pre-line' }}>{s.content}</p>
                                 </React.Fragment>
                             ))}
-                            <p style={{ margin: '12px 0 0', fontSize: 12, color: '#888' }}>{updatedText}</p>
+                            <p style={{ margin: '12px 0 0', fontSize: 12, color: '#888' }}>{version ? `Phiên bản ${version}. ` : ''}{updatedText}</p>
                         </div>
                     </div>
                 </div>

@@ -29,6 +29,11 @@ class Shift extends Model
         'closed_at' => 'datetime',
     ];
 
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
     public function orders()
     {
         return $this->hasMany(Order::class);

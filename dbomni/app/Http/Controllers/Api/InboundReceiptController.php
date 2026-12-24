@@ -149,6 +149,19 @@ class InboundReceiptController extends Controller
                             'expired_at' => $item['expired_at'] ?? null,
                             'status' => 'active',
                         ]);
+                        // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục
+                        // 1.1): phiếu Admin tạo = confirmed ngay, lô sinh ở đây —
+                        // mỗi dòng hàng ghi 1 dòng biến động cùng transaction.
+                        \App\Models\StockMovement::create([
+                            'branch_id' => $branchId,
+                            'material_id' => $material->id,
+                            'batch_id' => $batch->id,
+                            'quantity' => -$baseQty,
+                            'unit_cost' => $batchUnitCost,
+                            'reference_type' => 'inbound',
+                            'reference_id' => $receipt->id,
+                            'note' => 'Nhập kho ' . $receipt->code,
+                        ]);
                     }
                     $receipt->items()->create([
                         'material_id' => $material->id,
@@ -289,6 +302,7 @@ class InboundReceiptController extends Controller
                         }
                         $rate = (float) $line->conversion_rate ?: 1;
                         $baseQty = $newQty * $rate;
+                        $oldBaseQty = (float) $batch->initial_quantity;
                         $batch->update([
                             'initial_quantity' => $baseQty,
                             'current_quantity' => $touched ? $batch->current_quantity : $baseQty,
@@ -298,6 +312,25 @@ class InboundReceiptController extends Controller
                             'unit_cost' => $rate > 0 ? $newCost / $rate : $newCost,
                             'expired_at' => $ri['expired_at'] ?? $line->expired_at,
                         ]);
+                        // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec
+                        // mục 1.7): nhánh lô CHƯA xuất dùng ghi đè cả tồn hiện
+                        // tại → tồn đổi thật, ghi 1 dòng theo lượng chênh
+                        // (tăng tồn = âm). Nhánh đã xuất dùng chỉ đổi initial
+                        // (tồn không đổi) và sửa không đổi lượng → không ghi.
+                        // unit_cost lấy theo giá vốn lô SAU sửa vì cùng lần sửa
+                        // này cũng định giá lại toàn bộ lô về giá mới.
+                        if (!$touched && abs($baseQty - $oldBaseQty) > 0.0001) {
+                            \App\Models\StockMovement::create([
+                                'branch_id' => $receipt->branch_id,
+                                'material_id' => $line->material_id,
+                                'batch_id' => $batch->id,
+                                'quantity' => -($baseQty - $oldBaseQty),
+                                'unit_cost' => (float) $batch->unit_cost,
+                                'reference_type' => 'inbound',
+                                'reference_id' => $receipt->id,
+                                'note' => 'Sửa phiếu nhập ' . $receipt->code,
+                            ]);
+                        }
                         $line->update([
                             'purchase_quantity' => $newQty,
                             'unit_cost' => $newCost,
@@ -368,7 +401,23 @@ class InboundReceiptController extends Controller
         [, $cancelEmployeeId] = \App\Support\ApprovalActor::ids($request->user());
         DB::transaction(function () use ($receipt, $cancelEmployeeId) {
             foreach ($receipt->items as $line) {
-                if ($line->batch) $line->batch->delete();
+                if ($line->batch) {
+                    // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục
+                    // 3.1): hủy phiếu đã confirmed phải ghi dòng ĐẢO đối ứng
+                    // dòng nhập trước khi xóa lô (batch_id của dòng đảo bị
+                    // nullOnDelete khi lô bị xóa — dòng vẫn còn nguyên).
+                    \App\Models\StockMovement::create([
+                        'branch_id' => $receipt->branch_id,
+                        'material_id' => $line->material_id,
+                        'batch_id' => $line->batch->id,
+                        'quantity' => (float) $line->batch->initial_quantity,
+                        'unit_cost' => (float) $line->batch->unit_cost,
+                        'reference_type' => 'inbound',
+                        'reference_id' => $receipt->id,
+                        'note' => 'Hủy phiếu nhập ' . $receipt->code,
+                    ]);
+                    $line->batch->delete();
+                }
             }
             Transaction::where('related_type', 'inbound_receipt')->where('related_id', $receipt->id)->delete();
             // TESTER fix 🟡d: ghi vết NV hủy phiếu để hiện trong "Đã xử lý hôm nay" trên Hub
@@ -431,6 +480,21 @@ class InboundReceiptController extends Controller
                         'status' => 'active',
                     ]);
                     $line->update(['batch_id' => $batch->id, 'batch_code' => $batch->batch_code]);
+                    // Gói bổ sung ghi nhật ký biến động (2026-12-08, spec mục
+                    // 1.2): phiếu nháp Hub chỉ động kho lúc duyệt — ghi dòng
+                    // biến động tại đây, cùng transaction duyệt. Dòng đã có
+                    // batch_id bị bỏ qua ở đầu vòng lặp nên duyệt lại không
+                    // sinh dòng trùng.
+                    \App\Models\StockMovement::create([
+                        'branch_id' => $receipt->branch_id,
+                        'material_id' => $line->material_id,
+                        'batch_id' => $batch->id,
+                        'quantity' => -$baseQty,
+                        'unit_cost' => $batchUnitCost,
+                        'reference_type' => 'inbound',
+                        'reference_id' => $receipt->id,
+                        'note' => 'Nhập kho ' . $receipt->code,
+                    ]);
                 }
                 // Gói "Chờ duyệt trên Hub" (2026-10-21) + sổ #75 (2026-11-04):
                 // cặp người duyệt đã tính ở đầu hàm bằng ids($request->user())

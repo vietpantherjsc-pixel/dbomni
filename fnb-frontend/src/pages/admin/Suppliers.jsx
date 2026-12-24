@@ -130,8 +130,8 @@ const Suppliers = () => {
                                         </td>
                                         <td className="px-4 py-3">
                                             {r.is_active
-                                                ? <span className="text-[11px] px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200">Đang hợp tác</span>
-                                                : <span className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Ngừng hợp tác</span>}
+                                                ? <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-green-50 text-green-700 border border-green-200">Đang hợp tác</span>
+                                                : <span className="text-[11px] px-2 py-0.5 rounded-[2px] bg-gray-100 text-gray-500">Ngừng hợp tác</span>}
                                         </td>
                                         <td className="px-4 py-3 text-right whitespace-nowrap">
                                             <button onClick={() => openEdit(r)}

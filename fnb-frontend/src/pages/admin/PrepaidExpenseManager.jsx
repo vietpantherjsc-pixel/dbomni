@@ -123,8 +123,8 @@ export default function PrepaidExpenseManager() {
                                 <td className="py-2.5 pr-3 text-right">{p.months}</td>
                                 <td className="py-2.5 pr-3 text-right font-semibold text-[#F5A623]">{fmtMoney(monthlyOf(p))}</td>
                                 <td className="py-2.5 text-right whitespace-nowrap">
-                                    <button onClick={() => edit(p)} className="text-blue-600 text-[12px] mr-3">Sửa</button>
-                                    <button onClick={() => remove(p.id)} className="text-red-600 text-[12px]">Xóa</button>
+                                    <button onClick={() => edit(p)} className="m-act text-blue-600 mr-1">Sửa</button>
+                                    <button onClick={() => remove(p.id)} className="m-act text-red-600">Xóa</button>
                                 </td>
                             </tr>
                         ))}
@@ -162,7 +162,7 @@ export default function PrepaidExpenseManager() {
                 <button onClick={save} className="m-btn m-btn-primary text-[13px]">
                     {editingId ? 'Cập nhật' : '+ Thêm khoản chi'}
                 </button>
-                {editingId && <button onClick={resetForm} className="text-[13px] text-gray-500">Hủy</button>}
+                {editingId && <button onClick={resetForm} className="m-act text-gray-500">Hủy</button>}
                 {msg && <span className="text-[13px] text-green-600">{msg}</span>}
             </div>
         </div>

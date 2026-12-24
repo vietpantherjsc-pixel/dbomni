@@ -110,7 +110,7 @@ function KdsOrderRow({ ord, elapsed, typeLabel, warnLine, children }) {
       )}
       <div className="flex items-center justify-between">
         {typeLabel ? (
-          <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 font-bold border border-sky-500/30 text-xs">
+          <span className="px-2 py-0.5 rounded-[2px] bg-sky-500/15 text-sky-300 font-bold border border-sky-500/30 text-xs">
             {typeLabel}
           </span>
         ) : <span />}
@@ -172,7 +172,7 @@ function OrderDetailPop({ ord, onClose, typeLabel }) {
               {ord.delivery_dropoff_lat && <> · Ghim: {Number(ord.delivery_dropoff_lat).toFixed(5)}, {Number(ord.delivery_dropoff_lng).toFixed(5)}</>}
               {ord.pin_corrected && <span className="text-amber-400 font-bold"> · Đã đính chính tại quán</span>}
               {/* Gói geocode lai NDAMaps (2026-11-13 mục 3.3): huy hiệu chỉ hiện khi điểm giao từ đường cứu cánh. */}
-              {ord.dropoff_source === 'ndamaps_forward' && <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">⚠ Điểm từ đường dự phòng — kiểm lại phí</span>}
+              {ord.dropoff_source === 'ndamaps_forward' && <span className="ml-1 rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">⚠ Điểm từ đường dự phòng — kiểm lại phí</span>}
             </p>
           )}
           {ord.delivery_failure_reason && <p className="text-red-400 font-bold">✖ Lý do giao thất bại: {ord.delivery_failure_reason}</p>}
@@ -232,7 +232,7 @@ function ReprintPop({ ord, onClose }) {
         <div className="flex gap-2 mt-4">
           <button
             onClick={() => { printLabels(ord, ids); onClose(); }}
-            className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
+            className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 text-[#241a00] rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
           >
             <Printer className="w-4 h-4" /> In tem đã chọn
           </button>
@@ -290,7 +290,7 @@ function PinMap({ center, pin, onPick }) {
   };
   return (
     <div onClick={pick} title="Bấm vào bản đồ để đặt lại điểm ghim"
-      style={{ position: 'relative', width: '100%', height: 220, overflow: 'hidden', borderRadius: 12, cursor: 'crosshair', background: '#0f172a' }}>
+      style={{ position: 'relative', width: '100%', height: 220, overflow: 'hidden', borderRadius: 2, cursor: 'crosshair', background: '#0f172a' }}>
       <div style={{ position: 'absolute', left: '50%', top: '50%', width: W, height: H, transform: 'translate(-50%,-50%)' }}>
         {tiles}
         {pinPos && (
@@ -444,7 +444,7 @@ function BookShipPop({ ord, onClose, onRefresh }) {
                 {draftPin && (
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-amber-300 font-bold">Ghim mới: {draftPin.lat.toFixed(5)}, {draftPin.lng.toFixed(5)}</span>
-                    <button onClick={savePin} disabled={busy} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-bold disabled:opacity-50">Lưu điểm ghim</button>
+                    <button onClick={savePin} disabled={busy} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#241a00] text-xs font-bold disabled:opacity-50">Lưu điểm ghim</button>
                     <button onClick={() => setDraftPin(null)} className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold">Hủy</button>
                   </div>
                 )}
@@ -461,7 +461,7 @@ function BookShipPop({ ord, onClose, onRefresh }) {
               <>
                 {Object.entries(quote.providers).map(([code, p]) => (
                   <div key={code} className="flex justify-between text-sm">
-                    <span>{p.label} {quote.will_use === code && <span className="ml-1 text-[11px] font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full">Sẽ dùng</span>}</span>
+                    <span>{p.label} {quote.will_use === code && <span className="ml-1 text-[11px] font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-[2px]">Sẽ dùng</span>}</span>
                     {p.available
                       ? <b className="font-mono">{fmtMoney(p.fee)}</b>
                       : <span className="text-slate-400 text-xs">Không khả dụng{p.error ? ` — ${p.error}` : ''}</span>}
@@ -489,7 +489,7 @@ function BookShipPop({ ord, onClose, onRefresh }) {
               Chuyển Quán Tự Đặt
             </button>
             <button onClick={doBook} disabled={bookDisabled}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold disabled:opacity-50 ${quote?.over_cap ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-white`}>
+              className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold disabled:opacity-50 ${quote?.over_cap ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-700 hover:bg-emerald-800'} text-white`}>
               {bookLabel}
             </button>
           </div>
@@ -526,9 +526,9 @@ function DeliveryPanel({ ord, btnBase, timeoutMin, carrierAvailable, onBook, onS
         {isManual && (
           <>
             {carrierAvailable && (
-              <button onClick={() => onBook(ord)} className={`${btnBase} bg-emerald-600 hover:bg-emerald-500 text-white`}>🚚 Đặt Giao Hàng</button>
+              <button onClick={() => onBook(ord)} className={`${btnBase} bg-emerald-700 hover:bg-emerald-800 text-white`}>🚚 Đặt Giao Hàng</button>
             )}
-            <button onClick={() => onStartManual(ord)} className={`${btnBase} bg-sky-600 hover:bg-sky-500 text-white`}>🛵 Chạy lại Quán Tự Đặt</button>
+            <button onClick={() => onStartManual(ord)} className={`${btnBase} bg-sky-700 hover:bg-sky-800 text-white`}>🛵 Chạy lại Quán Tự Đặt</button>
           </>
         )}
         <button onClick={() => onComplete(ord)} className={`${btnBase} bg-slate-600 hover:bg-slate-500 text-white`}>Khách nhận tại quán — hoàn tất</button>
@@ -559,7 +559,7 @@ function DeliveryPanel({ ord, btnBase, timeoutMin, carrierAvailable, onBook, onS
             Phí ship khách đã trả: <b className="font-mono">{fmtMoney(customerFee)}</b> · Quán tự giao — không qua hãng
           </div>
           <div className={`${chip} bg-sky-500/10 border-sky-500/40 text-sky-300`}>{st.chipText}</div>
-          <button onClick={() => onAdvance(ord, st.next[0])} className={`${btnBase} bg-emerald-600 hover:bg-emerald-500 text-white`}>{st.next[1]}</button>
+          <button onClick={() => onAdvance(ord, st.next[0])} className={`${btnBase} bg-emerald-700 hover:bg-emerald-800 text-white`}>{st.next[1]}</button>
           <button onClick={() => onFail(ord)} className={`${btnBase} bg-red-900/60 hover:bg-red-800 text-red-300`}>✖ Giao thất bại</button>
         </>
       );
@@ -577,9 +577,9 @@ function DeliveryPanel({ ord, btnBase, timeoutMin, carrierAvailable, onBook, onS
             : <div className="text-slate-400">Chưa cấu hình hãng giao — quán tự giao</div>}
         </div>
         {carrierAvailable && (
-          <button onClick={() => onBook(ord)} className={`${btnBase} bg-emerald-600 hover:bg-emerald-500 text-white`}>🚚 Đặt Giao Hàng</button>
+          <button onClick={() => onBook(ord)} className={`${btnBase} bg-emerald-700 hover:bg-emerald-800 text-white`}>🚚 Đặt Giao Hàng</button>
         )}
-        <button onClick={() => onStartManual(ord)} className={`${btnBase} bg-sky-600 hover:bg-sky-500 text-white`}>🛵 Quán Tự Đặt Giao Hàng</button>
+        <button onClick={() => onStartManual(ord)} className={`${btnBase} bg-sky-700 hover:bg-sky-800 text-white`}>🛵 Quán Tự Đặt Giao Hàng</button>
       </>
     );
   }
@@ -594,7 +594,7 @@ function DeliveryPanel({ ord, btnBase, timeoutMin, carrierAvailable, onBook, onS
           🔎 Đang tìm tài xế · {mmss}{over ? ` — quá ${timeoutMin} phút chưa có tài xế!` : ''}
         </div>
         {feeAfter}
-        <button onClick={() => onToManual(ord)} className={`${btnBase} ${over ? 'bg-red-600 hover:bg-red-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-white'}`}>
+        <button onClick={() => onToManual(ord)} className={`${btnBase} ${over ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-slate-700 hover:bg-slate-600 text-white'}`}>
           {over ? '🛵 Chuyển Quán Tự Đặt Giao Hàng' : 'Hủy tìm — chuyển Quán Tự Đặt'}
         </button>
       </>
@@ -825,7 +825,7 @@ export default function KdsScreen({ onBackToClient }) {
           className="w-full rounded-lg bg-slate-900 border border-slate-600 px-2.5 py-2 text-xs text-slate-100" />
         <div className="flex gap-2">
           <button onClick={() => confirmReject(ord)} disabled={!rejectReasonCode || (rejectReasonCode === 'other' && !rejectNote.trim()) || rejectBusy}
-            className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50">{rejectBusy ? 'Đang từ chối...' : 'Xác nhận từ chối'}</button>
+            className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50">{rejectBusy ? 'Đang từ chối...' : 'Xác nhận từ chối'}</button>
           <button onClick={() => setRejectFor(null)} disabled={rejectBusy} className="px-3 py-2 rounded-lg bg-slate-700 text-slate-200 text-xs font-bold">Đóng</button>
         </div>
       </div>
@@ -880,7 +880,7 @@ export default function KdsScreen({ onBackToClient }) {
         </select>
         <input value={undoReason} onChange={(e) => setUndoReason(e.target.value)} placeholder={undoReasonCode === 'other' ? 'Ghi chú cụ thể (bắt buộc)' : 'Ghi chú (tùy chọn)'} className="w-full rounded-lg bg-slate-900 border border-slate-600 px-2.5 py-2 text-xs text-slate-100" />
         <div className="flex gap-2">
-          <button onClick={() => handleUndoPayment(ord)} disabled={!undoReasonCode || (undoReasonCode === 'other' && !undoReason.trim()) || undoBusy} className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold disabled:opacity-50">{undoBusy ? 'Đang hoàn tác...' : 'Xác nhận hoàn tác'}</button>
+          <button onClick={() => handleUndoPayment(ord)} disabled={!undoReasonCode || (undoReasonCode === 'other' && !undoReason.trim()) || undoBusy} className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50">{undoBusy ? 'Đang hoàn tác...' : 'Xác nhận hoàn tác'}</button>
           <button onClick={() => setUndoFor(null)} disabled={undoBusy} className="px-3 py-2 rounded-lg bg-slate-700 text-slate-200 text-xs font-bold">Đóng</button>
         </div>
       </div>
@@ -959,7 +959,7 @@ export default function KdsScreen({ onBackToClient }) {
             <ChefHat className="w-6 h-6" />
             <span>KDS BARISTA MONITOR</span>
           </div>
-          <label className="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded-full border border-slate-700 flex items-center gap-1.5 cursor-pointer hover:border-emerald-500/50">
+          <label className="text-xs bg-slate-800 text-slate-300 px-3 py-1 rounded-[2px] border border-slate-700 flex items-center gap-1.5 cursor-pointer hover:border-emerald-500/50">
             <Store className="w-3.5 h-3.5 text-emerald-500" />
             <select
               value={selectedBranch}
@@ -998,7 +998,7 @@ export default function KdsScreen({ onBackToClient }) {
             <ShoppingCart className="w-4 h-4" />
             <span className="hidden sm:inline">POS</span>
           </button>
-          <button onClick={onBackToClient} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-emerald-900/30">
+          <button onClick={onBackToClient} className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition shadow-md shadow-emerald-900/30">
             Mở App Khách Đặt
           </button>
         </div>
@@ -1017,14 +1017,14 @@ export default function KdsScreen({ onBackToClient }) {
         <section className="bg-slate-900/90 rounded-2xl border border-slate-800 flex flex-col overflow-hidden">
           <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-amber-500/5">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-500 animate-pulse"></span>
               <h2 className="font-extrabold text-sm text-amber-400 tracking-wider uppercase">Đơn Mới</h2>
               {/* Spec QR 2026-10-21: badge hàng đợi chờ thanh toán */}
               {pendingOrders.filter((o) => o.needs_confirm).length > 0 && (
-                <span className="text-xs font-mono font-bold bg-sky-500/20 text-sky-300 px-2.5 py-0.5 rounded-full">Chờ thanh toán ({pendingOrders.filter((o) => o.needs_confirm).length})</span>
+                <span className="text-xs font-mono font-bold bg-sky-500/20 text-sky-300 px-2.5 py-0.5 rounded-[2px]">Chờ thanh toán ({pendingOrders.filter((o) => o.needs_confirm).length})</span>
               )}
             </div>
-            <span className="text-xs font-mono font-bold bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full">{pendingOrders.length}</span>
+            <span className="text-xs font-mono font-bold bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-[2px]">{pendingOrders.length}</span>
           </div>
           <div className="flex-1 p-4 overflow-y-auto space-y-3 no-scrollbar">
             {pendingOrders.length === 0 && <p className="text-xs text-slate-500 text-center py-10">Không có đơn hàng nào chờ</p>}
@@ -1045,11 +1045,11 @@ export default function KdsScreen({ onBackToClient }) {
                   <Eye className="w-3.5 h-3.5" /> Xem đơn hàng
                 </button>
                 {ord.needs_confirm ? (
-                  <button onClick={() => handleConfirmPayment(ord.id, ord.code)} className={`${btnBase} bg-emerald-600 hover:bg-emerald-500 text-white`}>
+                  <button onClick={() => handleConfirmPayment(ord.id, ord.code)} className={`${btnBase} bg-emerald-700 hover:bg-emerald-800 text-white`}>
                     <Check className="w-3.5 h-3.5" /> Xác nhận đơn
                   </button>
                 ) : (
-                  <button onClick={() => handleUpdateStatus(ord.code, 'processing')} className={`${btnBase} bg-emerald-600 hover:bg-emerald-500 text-white`}>
+                  <button onClick={() => handleUpdateStatus(ord.code, 'processing')} className={`${btnBase} bg-emerald-700 hover:bg-emerald-800 text-white`}>
                     <Check className="w-3.5 h-3.5" /> Xác nhận đơn
                   </button>
                 )}
@@ -1067,10 +1067,10 @@ export default function KdsScreen({ onBackToClient }) {
         <section className="bg-slate-900/90 rounded-2xl border border-slate-800 flex flex-col overflow-hidden">
           <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-blue-500/5">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse"></span>
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-blue-500 animate-pulse"></span>
               <h2 className="font-extrabold text-sm text-blue-400 tracking-wider uppercase">Đang Làm</h2>
             </div>
-            <span className="text-xs font-mono font-bold bg-blue-500/20 text-blue-300 px-2.5 py-0.5 rounded-full">{processingOrders.length}</span>
+            <span className="text-xs font-mono font-bold bg-blue-500/20 text-blue-300 px-2.5 py-0.5 rounded-[2px]">{processingOrders.length}</span>
           </div>
           <div className="flex-1 p-4 overflow-y-auto space-y-3 no-scrollbar">
             {processingOrders.length === 0 && <p className="text-xs text-slate-500 text-center py-10">Không có đơn đang làm</p>}
@@ -1079,13 +1079,13 @@ export default function KdsScreen({ onBackToClient }) {
                 <button onClick={() => setDetailOrd(ord)} className={`${btnBase} bg-slate-700 hover:bg-slate-600 text-white`}>
                   <Eye className="w-3.5 h-3.5" /> Xem
                 </button>
-                <button onClick={() => doPrintTem(ord)} className={`${btnBase} bg-amber-700 hover:bg-amber-600 text-white`}>
+                <button onClick={() => doPrintTem(ord)} className={`${btnBase} bg-amber-700 hover:bg-amber-800 text-white`}>
                   <Printer className="w-3.5 h-3.5" /> {printedTem[ord.id] ? 'In lại Tem' : 'In tem'}
                 </button>
-                <button onClick={() => doPrintBill(ord)} className={`${btnBase} bg-amber-700 hover:bg-amber-600 text-white`}>
+                <button onClick={() => doPrintBill(ord)} className={`${btnBase} bg-amber-700 hover:bg-amber-800 text-white`}>
                   <Receipt className="w-3.5 h-3.5" /> {printedBill[ord.id] ? 'In lại Bill' : 'In Bill'}
                 </button>
-                <button onClick={() => handleUpdateStatus(ord.code, 'ready')} className={`${btnBase} bg-blue-600 hover:bg-blue-500 text-white`}>
+                <button onClick={() => handleUpdateStatus(ord.code, 'ready')} className={`${btnBase} bg-blue-600 hover:bg-blue-700 text-white`}>
                   <Check className="w-3.5 h-3.5" /> Đã làm xong
                 </button>
                 {renderUndoPayment(ord)}
@@ -1099,10 +1099,10 @@ export default function KdsScreen({ onBackToClient }) {
         <section className="bg-slate-900/90 rounded-2xl border border-slate-800 flex flex-col overflow-hidden">
           <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-emerald-500/5">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-emerald-500"></span>
               <h2 className="font-extrabold text-sm text-emerald-400 tracking-wider uppercase">Chờ Giao</h2>
             </div>
-            <span className="text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full">{readyOrders.length}</span>
+            <span className="text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-[2px]">{readyOrders.length}</span>
           </div>
           <div className="flex-1 p-4 overflow-y-auto space-y-3 no-scrollbar">
             {readyOrders.length === 0 && <p className="text-xs text-slate-500 text-center py-10">Không có đơn chờ lấy</p>}
@@ -1150,7 +1150,7 @@ export default function KdsScreen({ onBackToClient }) {
               className="w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2 text-sm outline-none" />
             <div className="flex gap-2">
               <button onClick={() => setFailOrd(null)} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-sm font-bold">Hủy</button>
-              <button onClick={submitFail} className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 rounded-xl text-sm font-extrabold text-white">Ghi nhận giao thất bại</button>
+              <button onClick={submitFail} className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 rounded-xl text-sm font-extrabold text-white">Ghi nhận giao thất bại</button>
             </div>
           </div>
         </div>

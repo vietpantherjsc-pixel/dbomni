@@ -92,6 +92,10 @@ class OptionGroupController extends Controller
             'name' => 'sometimes|string|max:100',
             'additional_price' => 'nullable|numeric|min:0',
             'is_required' => 'boolean',
+            // Spec độ ngọt nhân % (2026-12-08): cặp % của tùy chọn độ ngọt
+            // (để trống = tùy chọn thường, không áp %)
+            'sugar_pct' => 'nullable|integer|min:0|max:300',
+            'condensed_milk_pct' => 'nullable|integer|min:0|max:300',
         ]);
         $opt->update($v);
         CatalogCache::bump(); // Bộ nhớ đệm thực đơn: catalog đổi → đệm cũ vô hiệu.
@@ -172,7 +176,7 @@ class OptionGroupController extends Controller
 
     public function updateOptionRecipes(Request $request, int $id): JsonResponse
     {
-        $opt = ProductOption::findOrFail($id);
+        $opt = ProductOption::with('group')->findOrFail($id);
         $v = $request->validate([
             'recipes' => 'required|array',
             'recipes.*.material_id' => 'required|exists:materials,id',
@@ -187,10 +191,19 @@ class OptionGroupController extends Controller
             'recipes.*.kind' => 'nullable|in:ingredient,packaging',
         ]);
 
-        DB::transaction(function () use ($id, $v, $opt) {
+        // Vá hiển thị định lượng chung (2026-12-08): nhóm THEO MÓN — engine chỉ
+        // cộng dòng chung loại BAO BÌ, nên đường này chỉ được ghi dòng bao bì:
+        // xóa/ghi giới hạn kind='packaging', dòng chung nguyên liệu (nếu có)
+        // giữ nguyên và mọi dòng nguyên liệu trong payload bị bỏ qua.
+        $packagingOnly = ($opt->group->quantity_mode ?? 'fixed') === 'per_product';
+
+        DB::transaction(function () use ($id, $v, $opt, $packagingOnly) {
             // Chỉ xóa dòng chung (product_id null); giữ dòng theo món (Gói 8c)
-            Recipe::where('product_option_id', $id)->whereNull('product_id')->delete();
+            $del = Recipe::where('product_option_id', $id)->whereNull('product_id');
+            if ($packagingOnly) $del->where('kind', 'packaging');
+            $del->delete();
             foreach ($v['recipes'] as $r) {
+                if ($packagingOnly && ($r['kind'] ?? 'ingredient') !== 'packaging') continue;
                 if (RecipeUnitResolver::usesDisplay($r)) {
                     $material = Material::with('units')->findOrFail($r['material_id']);
                     $resolved = RecipeUnitResolver::resolve($r, $material);

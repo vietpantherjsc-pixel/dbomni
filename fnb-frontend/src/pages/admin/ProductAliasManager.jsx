@@ -67,7 +67,7 @@ export default function ProductAliasManager() {
             <div className="text-[13px]"><b className="text-amber-700">"{a.alias_name}"</b></div>
             <div className="text-[12px] text-gray-500">→ {a.product?.name || `#${a.product_id}`}</div>
           </div>
-          <button onClick={() => remove(a.id)} className="text-[12px] text-red-600 hover:underline">Xóa</button>
+          <button onClick={() => remove(a.id)} className="m-act text-red-600 hover:underline">Xóa</button>
         </div>
       ))}
       {filtered.length === 0 && <div className="text-[13px] text-gray-400 py-4 text-center">{loadErr ? (<span style={{ color: 'var(--m-danger)' }}>⚠ Không tải được danh sách.<button onClick={load} className="m-btn m-btn-ghost m-btn-sm" style={{ marginLeft: 8 }}>Thử lại</button></span>) : 'Chưa có tên thay thế nào.'}</div>}

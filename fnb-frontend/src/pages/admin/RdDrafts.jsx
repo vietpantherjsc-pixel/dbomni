@@ -163,7 +163,7 @@ export default function RdDrafts({ meta }) {
             {r.material_id ? fmt(baseQtyOf(r.display_qty, factorOf(matOf(r.material_id), r.display_unit_name)) * matCost(r.material_id)) : ''}
           </span>
           <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            className="text-xs font-semibold" style={{ color: 'var(--m-danger)' }}>✕</button>
+            className="m-act" style={{ color: 'var(--m-danger)' }}>✕</button>
         </div>
       ))}
       <button type="button" className="m-btn m-btn-sm m-btn-ghost"
@@ -207,7 +207,7 @@ export default function RdDrafts({ meta }) {
               <tr key={p.id}>
                 <td className="font-medium">
                   <span className="flex items-center gap-2">
-                    {p.image_url && <img src={p.image_url} alt="" style={{ width: 30, height: 30, objectFit: 'cover', borderRadius: 6 }} />}
+                    {p.image_url && <img src={p.image_url} alt="" style={{ width: 30, height: 30, objectFit: 'cover', borderRadius: 2 }} />}
                     {p.name}
                   </span>
                 </td>
@@ -237,23 +237,23 @@ export default function RdDrafts({ meta }) {
                     </a>
                   ) : (
                     <>
-                      <button onClick={() => openEdit(p.id)} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Sửa</button>
-                      <button onClick={() => act(p.id, 'clone')} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Nhân bản</button>
+                      <button onClick={() => openEdit(p.id)} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Sửa</button>
+                      <button onClick={() => act(p.id, 'clone')} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Nhân bản</button>
                       {p.status === 'draft' && (
                         <button onClick={() => act(p.id, 'approve', `Duyệt "${p.name}" thành món thật? Món sẽ xuất hiện ở Danh sách mặt hàng (chưa xếp thực đơn nên chưa bán được).`)}
-                          className="text-xs font-semibold hover:underline mr-3" style={{ color: '#059669' }}>Duyệt</button>
+                          className="m-act hover:underline mr-1" style={{ color: '#059669' }}>Duyệt</button>
                       )}
                       {p.status === 'draft' && (
-                        <button onClick={() => act(p.id, 'discard')} className="text-xs font-semibold hover:underline mr-3" style={{ color: '#d97706' }}>Loại</button>
+                        <button onClick={() => act(p.id, 'discard')} className="m-act hover:underline mr-1" style={{ color: '#d97706' }}>Loại</button>
                       )}
                       {p.status === 'discarded' && (
-                        <button onClick={() => act(p.id, 'restore')} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Khôi phục</button>
+                        <button onClick={() => act(p.id, 'restore')} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Khôi phục</button>
                       )}
-                      <button onClick={() => handleDelete(p)} className="text-xs font-semibold hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
+                      <button onClick={() => handleDelete(p)} className="m-act hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
                     </>
                   )}
                   {p.status === 'approved' && (
-                    <button onClick={() => act(p.id, 'clone')} className="text-xs font-semibold hover:underline ml-3" style={{ color: 'var(--m-primary)' }}>Nhân bản</button>
+                    <button onClick={() => act(p.id, 'clone')} className="m-act hover:underline ml-1" style={{ color: 'var(--m-primary)' }}>Nhân bản</button>
                   )}
                 </td>
               </tr>
@@ -333,7 +333,7 @@ export default function RdDrafts({ meta }) {
                 <div className="text-sm font-bold mb-1">Nhóm tùy chọn</div>
                 <div className="flex flex-wrap gap-3">
                   {(meta.option_groups || []).map((g) => (
-                    <label key={g.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <label key={g.id} className="flex items-center gap-2 text-sm cursor-pointer min-h-[36px]">
                       <input type="checkbox" className="w-4 h-4 accent-[#24305E]"
                         checked={form.option_group_ids.includes(g.id)}
                         onChange={(e) => set('option_group_ids', e.target.checked

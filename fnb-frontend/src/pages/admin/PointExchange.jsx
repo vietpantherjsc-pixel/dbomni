@@ -144,11 +144,11 @@ export default function PointExchange() {
                                     <td className="px-3 py-3">{it.min_tier?.name ? (<span className="inline-flex items-center gap-1.5"><TierIcon tier={it.min_tier.code || it.min_tier.name} size={15} />{it.min_tier.name}</span>) : 'Mọi hạng'}</td>
                                     <td className="px-3 py-3 text-right">{it.daily_limit ?? '∞'} / {it.per_customer_limit ?? '∞'}</td>
                                     <td className="px-3 py-3">{it.is_active
-                                        ? <span className="px-2 py-0.5 rounded-full text-[11px] bg-green-50 text-green-700">Đang bật</span>
-                                        : <span className="px-2 py-0.5 rounded-full text-[11px] bg-gray-100 text-gray-500">Đã tắt</span>}</td>
+                                        ? <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-green-50 text-green-700">Đang bật</span>
+                                        : <span className="px-2 py-0.5 rounded-[2px] text-[11px] bg-gray-100 text-gray-500">Đã tắt</span>}</td>
                                     <td className="px-4 py-3 text-right">
-                                        <button onClick={() => startEdit(it)} className="text-[#24305E] hover:underline mr-3">Sửa</button>
-                                        <button onClick={() => handleDelete(it.id)} className="text-red-500 hover:underline">Xóa</button>
+                                        <button onClick={() => startEdit(it)} className="m-act text-[#24305E] hover:underline mr-1">Sửa</button>
+                                        <button onClick={() => handleDelete(it.id)} className="m-act text-red-500 hover:underline">Xóa</button>
                                     </td>
                                 </tr>
                             ))}

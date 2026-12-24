@@ -12,27 +12,38 @@ import { api } from '../api';
 // sẵn dưới đây (nguyên văn nội dung gốc) — không spinner chặn đọc, không
 // popup rỗng trong mọi trường hợp. Nội dung nhận về là văn bản thuần, render
 // dạng text giữ xuống dòng (pre-line), KHÔNG render HTML.
+// Đợt 3 NĐ13 (2026-12-12): bản dự phòng 6 mục theo spec BA 5.2 (thêm mục
+// chia sẻ bên thứ ba) + phiên bản/ngày hiện rõ. FALLBACK_POLICY_VERSION là
+// phiên bản khách thật sự nhìn thấy khi mất mạng — ConsentCheck gửi kèm
+// policy_version này để sổ vết ghi đúng bản đã đồng ý.
+export const FALLBACK_POLICY_VERSION = '2.0';
+export const FALLBACK_POLICY_UPDATED = '12/12/2026';
 const FALLBACK_SECTIONS = [
     { title: 'Đơn vị chủ quản', content: 'Daybreak Tea & Coffee — hệ thống cửa hàng trà & cà phê. Mọi thông tin liên hệ hiển thị tại trang chủ ứng dụng theo từng chi nhánh.' },
-    { title: 'Dữ liệu chúng tôi thu thập', content: 'Khi bạn sử dụng ứng dụng, chúng tôi có thể thu thập: số điện thoại, tên, địa chỉ giao hàng, vị trí hiện tại (chỉ khi bạn cho phép, để tính phí giao hàng), lịch sử đơn hàng, điểm tích lũy và thông tin thiết bị cơ bản. Email chỉ được thu thập khi bạn tự nguyện cung cấp — chỉ dùng cho thông báo bảo mật và hỗ trợ khôi phục tài khoản, không dùng cho quảng cáo.' },
-    { title: 'Mục đích sử dụng', content: 'Dữ liệu được dùng để: xử lý đơn đặt món, giao hàng, quản lý tài khoản thành viên, tích điểm & đổi ưu đãi, gửi thông báo về đơn hàng và chương trình khuyến mại (nếu bạn đồng ý).' },
-    { title: 'Thời gian lưu trữ', content: 'Dữ liệu được lưu trữ trong suốt thời gian bạn sử dụng dịch vụ và tối đa 24 tháng sau lần tương tác cuối cùng, trừ khi pháp luật yêu cầu lưu lâu hơn (ví dụ dữ liệu hóa đơn).' },
-    { title: 'Rút lại đồng ý & liên hệ', content: 'Bạn có thể rút lại sự đồng ý xử lý dữ liệu bất cứ lúc nào bằng cách liên hệ trực tiếp cửa hàng qua số điện thoại hiển thị tại trang chủ, hoặc yêu cầu xóa tài khoản thành viên. Việc rút lại đồng ý không ảnh hưởng đến tính hợp pháp của việc xử lý trước đó. Bạn vẫn có thể xem thực đơn và đặt món mà không cần đăng nhập thành viên.' },
+    { title: 'Dữ liệu chúng tôi thu thập', content: 'Số điện thoại · tên · ngày sinh (nếu bạn cung cấp) · email (tự nguyện) · địa chỉ giao hàng và tọa độ điểm giao · vị trí hiện tại khi bạn cho phép để tính phí giao · lịch sử đơn hàng và điểm tích lũy · định danh Zalo và trạng thái quan tâm OA · thông tin xuất hóa đơn khi bạn yêu cầu · mã giới thiệu nếu bạn đăng ký qua lời mời.' },
+    { title: 'Mục đích sử dụng', content: 'Mục đích thành viên & vận hành (bắt buộc để có tài khoản): quản lý tài khoản thành viên, tích điểm/đổi ưu đãi theo hạng, thông báo về đơn hàng của chính bạn, hỗ trợ khách. Mục đích tiếp thị (chỉ khi bạn đồng ý riêng): gửi chương trình khuyến mại, ưu đãi và thông báo sự kiện — bạn tắt được bất cứ lúc nào trong mục Quyền riêng tư của tôi, việc tắt không ảnh hưởng tích điểm.' },
+    { title: 'Chia sẻ với bên thứ ba', content: 'Nền tảng Zalo (đăng nhập, thanh toán, nhắn tin) · đối tác giao hàng nhận tên, số điện thoại, địa chỉ và tọa độ điểm giao để thực hiện giao hàng · dịch vụ bản đồ nhận chuỗi địa chỉ bạn nhập để gợi ý địa chỉ và tính khoảng cách (một phần xử lý có thể diễn ra trên máy chủ ngoài Việt Nam) · nhà cung cấp hạ tầng lưu trữ hệ thống. Daybreak không bán dữ liệu cá nhân và không chia sẻ cho quảng cáo của bên thứ ba.' },
+    { title: 'Thời gian lưu trữ', content: 'Dữ liệu thành viên được giữ trong thời gian bạn sử dụng dịch vụ; nếu 24 tháng liên tục không có tương tác, chúng tôi ẩn danh hóa hồ sơ (xóa thông tin định danh, giữ số liệu đơn hàng đã ẩn danh cho đối soát). Thông tin hóa đơn giữ theo thời hạn pháp luật thuế quy định. Dữ liệu đã xóa/ẩn danh có thể còn trong bản sao lưu hệ thống tối đa 14 ngày trước khi bị ghi đè.' },
+    { title: 'Quyền của bạn', content: 'Xem dữ liệu đang giữ · yêu cầu bản sao · chỉnh sửa · tắt đồng ý tiếp thị bất cứ lúc nào trong ứng dụng · yêu cầu xóa dữ liệu trong ứng dụng (mục Quyền riêng tư của tôi) hoặc liên hệ cửa hàng — chúng tôi xác nhận tiếp nhận ngay và hoàn tất xử lý trong 7 ngày làm việc · khiếu nại tới cơ quan chức năng theo quy định pháp luật. Bạn vẫn có thể xem thực đơn và đặt món mà không cần đăng nhập thành viên.' },
 ];
-const FALLBACK_UPDATED_TEXT = 'Cập nhật lần cuối: tháng 10/2026. Daybreak có thể cập nhật chính sách này; phiên bản mới nhất luôn hiển thị tại đây.';
+const FALLBACK_UPDATED_TEXT = 'Daybreak có thể cập nhật chính sách này; phiên bản mới nhất luôn hiển thị tại đây.';
 
 export default function PrivacyPolicy({ open, onClose }) {
     const [sections, setSections] = useState(FALLBACK_SECTIONS);
     const [updatedText, setUpdatedText] = useState(FALLBACK_UPDATED_TEXT);
+    const [version, setVersion] = useState(FALLBACK_POLICY_VERSION);
+    const [updatedAt, setUpdatedAt] = useState(FALLBACK_POLICY_UPDATED);
 
     useEffect(() => {
         if (!open) return;
         let alive = true;
         api.privacyPolicy()
             .then((d) => {
-                if (!alive || !d || !Array.isArray(d.sections) || d.sections.length !== 5) return;
+                if (!alive || !d || !Array.isArray(d.sections) || d.sections.length < 5) return; // Đợt 3: nới ≥5 mục (bản cũ 5 mục vẫn hiện)
                 setSections(d.sections.map((s) => ({ title: String(s.title ?? ''), content: String(s.content ?? '') })));
                 if (d.updated_text) setUpdatedText(String(d.updated_text));
+                if (d.version) setVersion(String(d.version));
+                if (d.updated_at) setUpdatedAt(String(d.updated_at).slice(0, 10).split('-').reverse().join('/'));
             })
             .catch(() => { /* mất mạng / lỗi: giữ bản dự phòng đang hiện */ });
         return () => { alive = false; };
@@ -69,7 +80,7 @@ export default function PrivacyPolicy({ open, onClose }) {
                         </React.Fragment>
                     ))}
 
-                    <p style={{ margin: '12px 0 0', fontSize: 12, color: '#888' }}>{updatedText}</p>
+                    <p style={{ margin: '12px 0 0', fontSize: 12, color: '#888' }}>Phiên bản {version} · Cập nhật: {updatedAt}. {updatedText}</p>
                 </div>
             </div>
         </div>,

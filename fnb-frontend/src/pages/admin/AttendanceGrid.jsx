@@ -210,7 +210,7 @@ export default function AttendanceGrid() {
                                                 if (!s || !s.registered) return <span className="text-gray-300">—</span>;
                                                 const ratio = s.done / s.registered;
                                                 const cls = ratio >= 1 ? 'bg-green-100 text-green-800' : ratio >= 0.7 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-700';
-                                                return <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${cls}`}>{s.done}/{s.registered}</span>;
+                                                return <span className={`inline-block px-2 py-0.5 rounded-[2px] text-[11px] font-bold ${cls}`}>{s.done}/{s.registered}</span>;
                                             })()}
                                         </td>
                                         {days.map((d) => {
@@ -258,7 +258,7 @@ export default function AttendanceGrid() {
                             <h2 className="font-bold text-[16px] mb-1">{detail.name}</h2>
                             <p className="text-[12px] text-gray-500 mb-4">{WD[days.indexOf(detail.date)] || ''} · {fmtDate(detail.date)}</p>
                             <div className="text-[13px] space-y-2">
-                                <div className="flex justify-between"><span className="text-gray-500">Trạng thái</span><span className={'px-2 py-0.5 rounded-full font-medium ' + (STATUS[detail.info.status]?.cls || '')}>{STATUS[detail.info.status]?.label}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Trạng thái</span><span className={'px-2 py-0.5 rounded-[2px] font-medium ' + (STATUS[detail.info.status]?.cls || '')}>{STATUS[detail.info.status]?.label}</span></div>
                                 <div className="flex justify-between"><span className="text-gray-500">Giờ vào</span><span className="font-mono">{fmtTime(detail.info.check_in) || '—'}</span></div>
                                 <div className="flex justify-between"><span className="text-gray-500">Giờ ra</span><span className="font-mono">{fmtTime(detail.info.check_out) || '—'}</span></div>
                                 <div className="flex justify-between"><span className="text-gray-500">Số giờ thực tế</span><span className="font-medium">{detail.info.hours ?? '—'}</span></div>
@@ -311,7 +311,7 @@ export default function AttendanceGrid() {
                                     <div key={i} className="border border-gray-200 rounded-lg p-3">
                                         <div className="flex items-center justify-between mb-2">
                                             <span className="font-medium">Cặp {i + 1}</span>
-                                            {i === 1 && <button onClick={() => setManual({ ...manual, pairs: manual.pairs.slice(0, 1) })} className="text-[12px] text-red-500">Xóa cặp 2</button>}
+                                            {i === 1 && <button onClick={() => setManual({ ...manual, pairs: manual.pairs.slice(0, 1) })} className="m-act text-red-500">Xóa cặp 2</button>}
                                         </div>
                                         <div className="flex items-center justify-between gap-3 mb-2">
                                             <label className="text-gray-500">Giờ vào</label>
@@ -331,7 +331,7 @@ export default function AttendanceGrid() {
                                     </div>
                                 ))}
                                 {manual.pairs.length < 2 && (
-                                    <button onClick={() => setManual({ ...manual, pairs: [...manual.pairs, { checkIn: '', checkOut: '', overnight: false }] })} className="text-[13px] font-medium text-[#24305E]">+ Thêm cặp thứ hai</button>
+                                    <button onClick={() => setManual({ ...manual, pairs: [...manual.pairs, { checkIn: '', checkOut: '', overnight: false }] })} className="m-act text-[#24305E]">+ Thêm cặp thứ hai</button>
                                 )}
                                 {(() => {
                                     const ms = manual.pairs.map(pairMins);

@@ -20,13 +20,18 @@
 // (storage.js/api.js đều nạp động). Nạp module lỗi → openCheckout ném
 // lỗi ra cho caller xử lý theo spec §3 như lỗi createOrder.
 
-// Gói vá sau vòng S — Mục 2 (chính thức hóa bản thám S-01, 2026-11-12):
-// lỗi mở SDK được phơi theo CHẶNG (IMPORT/CREATE_ORDER) kèm name/message
-// của lỗi gốc trong message ném lên caller, để các màn gọi (Checkout,
-// WaitingPayment, GroupOrder) nối thẳng chi tiết thật vào thông báo cho
-// khách thay vì nuốt êm thành trạng thái rỗng. Lỗi gốc giữ ở .cause.
+// Gói vá sau vòng S — Mục 2 (2026-11-12) TỪNG phơi chi tiết lỗi gốc vào
+// message ném lên caller để nối vào thông báo cho khách — bản đó phạm lệ
+// Đại Vương 2026-12-02 (không hiện chữ liên quan code ở frontend) và đã
+// lọt ra màn hình thật ("[SDK] … message=Unknown error…"). Vá 2026-12-08:
+// chi tiết SDK (chặng/name/message gốc) CHỈ đi vào log chẩn đoán
+// (console.warn tại đây) + thuộc tính cấu trúc trên lỗi (.sdkStage,
+// .cause); message của lỗi ném lên là câu tiếng Việt trung tính AN TOÀN
+// để hiện, để màn nào lỡ in e.message cũng không lộ chữ kỹ thuật.
 function sdkStageError(stage, err) {
-  const e = new Error(`[SDK] chặng=${stage} · name=${err?.name || '?'} · message=${err?.message || String(err || '?')}`);
+  console.warn('[CheckoutSDK] lỗi chặng ' + stage + ':', err);
+  const e = new Error('Không mở được trang thanh toán của Zalo.');
+  e.sdkStage = stage;
   e.cause = err;
   return e;
 }

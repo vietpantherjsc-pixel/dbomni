@@ -254,7 +254,7 @@ export default function VoucherManager() {
               <tr key={v.id}>
                 <td>
                   <span className="font-mono font-bold" style={{ color: 'var(--m-primary)' }}>{v.code}</span>
-                  <button onClick={() => copy(v.code)} title="Sao chép mã" className="text-xs ml-2 hover:underline" style={{ color: 'var(--m-ink-faint)' }}>⧉</button>
+                  <button onClick={() => copy(v.code)} title="Sao chép mã" className="m-act ml-2 hover:underline" style={{ color: 'var(--m-ink-faint)' }}>⧉</button>
                 </td>
                 <td className="font-medium">{v.name}</td>
                 <td className="font-semibold m-num">
@@ -287,9 +287,9 @@ export default function VoucherManager() {
                   </button>
                 </td>
                 <td className="text-right whitespace-nowrap">
-                  <button onClick={() => openEdit(v)} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Sửa</button>
-                  <button onClick={() => { setUsageV(v); setUsages([]); fetchUsages(v, 1); }} className="text-xs font-semibold hover:underline mr-3" style={{ color: 'var(--m-primary)' }}>Lượt dùng</button>
-                  <button onClick={() => handleDelete(v)} className="text-xs font-semibold hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
+                  <button onClick={() => openEdit(v)} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Sửa</button>
+                  <button onClick={() => { setUsageV(v); setUsages([]); fetchUsages(v, 1); }} className="m-act hover:underline mr-1" style={{ color: 'var(--m-primary)' }}>Lượt dùng</button>
+                  <button onClick={() => handleDelete(v)} className="m-act hover:underline" style={{ color: 'var(--m-danger)' }}>Xóa</button>
                 </td>
               </tr>
             ))}
